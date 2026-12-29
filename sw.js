@@ -1,6 +1,6 @@
 // Hors ligne : toute l'app est mise en cache à la première visite.
 // Après une modification, change VERSION : les appareils proposeront la mise à jour.
-const VERSION = '1.3.2'
+const VERSION = '1.3.3'
 const CACHE = `marge-${VERSION}`
 const FICHIERS = [
     "app.js",

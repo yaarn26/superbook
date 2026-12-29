@@ -241,3 +241,7 @@ input[type=range][dir=rtl]::-webkit-slider-runnable-track { background-position:
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
 .lien { display: inline-block; padding: 14px 0; font-size: 14px; color: var(--encre2); text-underline-offset: 3px; }
+
+#filtres { margin-bottom: 22px; }
+#filtres button { min-height: 44px; }
+#filtres button[aria-pressed="true"] { background: var(--encre); color: var(--fond); }

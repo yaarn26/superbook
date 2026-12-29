@@ -74,7 +74,6 @@ const lire = async l => {
     if (S.O.auto && S.destination() && !l.drive) { l.aEnvoyer = true; setTimeout(() => S.envoyer(l), 3000) }
 }
 
-const FILTRES = { tous: 'Bibliothèque', nonlus: 'Non lus', finis: 'Terminés' }
 const livreDe = id => livres.find(l => l.id === id)
 const contenuDe = c => c.livres.map(livreDe).filter(Boolean)
 const pages = l => l.pages ? `Page ${l.page} sur ${l.pages}` : ''
@@ -136,10 +135,12 @@ const afficher = () => {
     }
     for (const a of grille.children) a.style.setProperty('--h-legende', `${a.querySelector('.legende').offsetHeight + 7}px`)
 
-    $('h1').textContent = ouverte ? ouverte.nom : enColl ? 'Collections' : P.onglet === 'cours' ? 'En cours' : FILTRES[P.filtre]
+    $('h1').textContent = ouverte ? ouverte.nom : enColl ? 'Collections' : P.onglet === 'cours' ? 'En cours' : 'Bibliothèque'
+    $('#filtres').hidden = P.onglet !== 'livres' || !livres.length
+    for (const b of $('#filtres').children) b.setAttribute('aria-pressed', b.dataset.filtre === P.filtre)
     $('#b-parent').hidden = !ouverte
     $('#b-tri').hidden = !ouverte && P.onglet !== 'livres'
-    $('#b-tri').setAttribute('aria-label', ouverte ? 'Options de la collection' : 'Trier et filtrer')
+    $('#b-tri').setAttribute('aria-label', ouverte ? 'Options de la collection' : 'Trier')
     $('#b-tri use').setAttribute('href', ouverte ? '#i-points' : '#i-tri')
     $('#b-ajout').setAttribute('aria-label', ouverte ? 'Ajouter des livres à la collection' : enColl ? 'Créer une collection' : 'Ajouter des livres')
 
@@ -162,7 +163,7 @@ const enHaut = (liste = null) => {
     if (ouverte) {
         const c = contenuDe(ouverte)
         if (!c.includes(l)) l = c.filter(enCours).sort((a, b) => b.ouvert - a.ouvert)[0] ?? c.find(x => !x.fini) ?? c[0]
-    } else l ??= requete.trim() ? null : recents[0]
+    } else l ??= requete.trim() || (P.onglet === 'livres' && P.filtre !== 'tous') ? null : recents[0]
     R.hidden = !l || (P.onglet === 'collections' && !ouverte)
     for (const a of $('#grille').children) {
         const la = !R.hidden && a.dataset.id === l?.id
@@ -260,6 +261,16 @@ const options = l => {
         ouverte ? ligne('x', `Retirer de « ${ouverte.nom} »`, async () => {
             ouverte.livres = ouverte.livres.filter(i => i !== l.id)
             await sauverCollection(ouverte); fermerFeuille(); afficher()
+        }) : null,
+        enCours(l) ? ligne('x', 'Retirer de « En cours »', async () => {
+            const avant = { ouvert: l.ouvert, position: l.position, progression: l.progression, page: l.page, pages: l.pages, reste: l.reste }
+            Object.assign(l, { ouvert: 0, position: null, progression: 0, page: 0, lu: Date.now() })
+            if (choisi === l) choisi = null
+            await enregistrer(l); S.bientot(1500); fermerFeuille(); afficher()
+            annoncer('Livre remis à zéro, comme jamais ouvert', { duree: 7000, libelle: 'Annuler', action: async () => {
+                Object.assign(l, avant, { lu: Date.now() })
+                await enregistrer(l); S.bientot(1500); afficher()
+            } })
         }) : null,
         ligne('coche', l.fini ? 'Marquer comme non lu' : 'Marquer comme terminé', async () => {
             if (l.fini) Object.assign(l, { fini: false, progression: 0, position: null, ouvert: 0, page: 0 })
@@ -537,6 +548,12 @@ $('#onglets').addEventListener('click', e => {
     reglages.ecrire('marge-biblio', P)
     onglets(); afficher(); scrollTo({ top: 0 })
 })
+$('#filtres').addEventListener('click', e => {
+    const b = e.target.closest('button')
+    if (!b) return
+    P.filtre = b.dataset.filtre; choisi = null
+    reglages.ecrire('marge-biblio', P); afficher()
+})
 const onglets = () => { for (const x of $('#onglets').querySelectorAll('button')) x.setAttribute('aria-pressed', x.dataset.onglet === P.onglet) }
 $('#b-parent').addEventListener('click', () => { ouverte = choisi = null; chercher(false); scrollTo({ top: 0 }) })
 const chercher = la => {
@@ -552,12 +569,7 @@ $('#q').addEventListener('keydown', e => { if (e.key === 'Escape') chercher(fals
 $('#b-ajout').addEventListener('click', () => ouverte ? remplir(ouverte) : P.onglet === 'collections' ? nommer() : choisir())
 $('#b-tri').addEventListener('click', async () => {
     if (ouverte) return optionsCollection(ouverte)
-    const c = feuille('Trier et filtrer')
-    const g = el('div', { class: 'segments', role: 'group' })
-    for (const [v, nom] of [['tous', 'Tous'], ['nonlus', 'Non lus'], ['finis', 'Terminés']]) g.append(el('button', { 'aria-pressed': P.filtre === v, onclick: () => {
-        P.filtre = v; reglages.ecrire('marge-biblio', P); fermerFeuille(); afficher()
-    } }, nom))
-    c.append(g)
+    const c = feuille('Trier par')
     for (const cle of ['recent', 'ajout', 'titre', 'auteur', 'perso']) {
         const b = el('button', { class: 'ligne', onclick: () => {
             if (cle === 'perso' && !ordre.length) return monOrdre()
