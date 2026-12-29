@@ -103,6 +103,19 @@ const carteCollection = c => el('article', { class: 'livre' },
     el('button', { class: 'plus', 'aria-label': `Options pour ${c.nom}`, onclick: () => optionsCollection(c) }, icone('points')))
 const entrer = c => { ouverte = c; choisi = null; chercher(false); scrollTo({ top: 0 }) }
 
+// les livres d'une collection se suivent, dans l'ordre de la collection, à la place du premier rencontré
+const regrouper = liste => {
+    const rangees = [...collections].sort((a, b) => alpha(a.nom, b.nom)), la = new Set(liste), vus = new Set(), sortie = []
+    for (const l of liste) {
+        if (vus.has(l)) continue
+        const c = rangees.find(c => c.livres.includes(l.id))
+        // un livre présent dans deux collections suit la première par ordre alphabétique
+        for (const x of c ? contenuDe(c).filter(x => la.has(x) && rangees.find(k => k.livres.includes(x.id)) === c) : [l])
+            if (!vus.has(x)) { vus.add(x); sortie.push(x) }
+    }
+    return sortie
+}
+
 const afficher = () => {
     const q = sansAccent(requete.trim())
     const cherche = l => !q || sansAccent(`${l.titre} ${l.auteur} ${l.serie?.nom ?? ''}`).includes(q)
@@ -118,6 +131,7 @@ const afficher = () => {
         liste = livres.filter(cherche)
             .filter(l => P.onglet === 'cours' ? enCours(l) : P.filtre === 'tous' || (P.filtre === 'finis' ? l.fini : !l.fini && !l.ouvert))
             .sort(P.onglet === 'cours' ? TRIS.recent[1] : TRIS[P.tri][1])
+        if (P.onglet === 'livres' && P.tri !== 'perso') liste = regrouper(liste)
         grille.replaceChildren(...liste.map(l => carteLivre(l)))
     }
     for (const a of grille.children) a.style.setProperty('--h-legende', `${a.querySelector('.legende').offsetHeight + 7}px`)
@@ -459,29 +473,36 @@ const reordonner = (titre, liste, sauver) => {
         })
         poignee.addEventListener('pointerdown', e => {
             e.preventDefault()
-            poignee.setPointerCapture(e.pointerId)
-            let y = e.clientY, base = r.offsetTop, y0 = e.clientY + f.scrollTop, boucle
+            if (zone.querySelector('.tenu')) return
+            let y = e.clientY, boucle
+            const base = r.offsetTop, y0 = e.clientY + f.scrollTop, doigt = e.pointerId
             r.classList.add('tenu')
             const suivre = () => {
                 const bord = f.getBoundingClientRect()
-                if (y < bord.top + 50) f.scrollTop -= 7
-                else if (y > bord.bottom - 50) f.scrollTop += 7
-                const haut = base + y + f.scrollTop - y0, milieu = haut + r.offsetHeight / 2
-                const p = r.previousElementSibling, s = r.nextElementSibling
-                if (p && milieu < p.offsetTop + p.offsetHeight / 2) glisser(p, () => p.before(r))
-                else if (s && milieu > s.offsetTop + s.offsetHeight / 2) glisser(s, () => s.after(r))
+                // plus on approche du bord, plus la liste défile vite
+                const haut_ = bord.top + 70 - y, bas_ = y - (bord.bottom - 70)
+                if (haut_ > 0) f.scrollTop -= Math.min(24, 3 + haut_ / 4)
+                else if (bas_ > 0) f.scrollTop += Math.min(24, 3 + bas_ / 4)
+                const haut = Math.max(-10, Math.min(zone.offsetHeight - r.offsetHeight + 10, base + y + f.scrollTop - y0)), milieu = haut + r.offsetHeight / 2
+                // on déplace les voisins, jamais la rangée tenue : sinon le navigateur interrompt le geste
+                for (let p; (p = r.previousElementSibling) && milieu < p.offsetTop + p.offsetHeight / 2;) glisser(p, () => r.after(p))
+                for (let n; (n = r.nextElementSibling) && milieu > n.offsetTop + n.offsetHeight / 2;) glisser(n, () => r.before(n))
                 r.style.transform = `translateY(${haut - r.offsetTop}px)`
                 boucle = requestAnimationFrame(suivre)
             }
-            const bouger = ev => { y = ev.clientY }
-            const fin = () => {
+            const bouger = ev => { if (ev.pointerId === doigt) y = ev.clientY }
+            const fin = ev => {
+                if (ev.pointerId !== doigt) return
                 cancelAnimationFrame(boucle)
-                poignee.removeEventListener('pointermove', bouger)
+                document.removeEventListener('pointermove', bouger)
+                document.removeEventListener('pointerup', fin)
+                document.removeEventListener('pointercancel', fin)
                 r.classList.remove('tenu'); r.style.transform = ''
                 enregistrerOrdre()
             }
-            poignee.addEventListener('pointermove', bouger)
-            poignee.addEventListener('lostpointercapture', fin, { once: true })
+            document.addEventListener('pointermove', bouger)
+            document.addEventListener('pointerup', fin)
+            document.addEventListener('pointercancel', fin)
             suivre()
         })
         return r
