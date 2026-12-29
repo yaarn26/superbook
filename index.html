@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Marge</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' blob: data:; font-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'self' blob: data:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Ma liseuse : EPUB, AZW3, MOBI, PDF, CBZ, CBR, hors ligne.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Marge">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#e9ebee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1013" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icones/icone-180.png">
+<link rel="icon" href="icones/icone-192.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-tri" viewBox="0 0 24 24"><path d="M5 7h14M8 12h8M10.5 17h3"/></symbol>
+    <symbol id="i-loupe" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m15.6 15.6 4.4 4.4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11"/></symbol>
+    <symbol id="i-retour" viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></symbol>
+    <symbol id="i-liste" viewBox="0 0 24 24"><path d="M9 7h11M9 12h11M9 17h11M4.6 7h.01M4.6 12h.01M4.6 17h.01"/></symbol>
+    <symbol id="i-signet" viewBox="0 0 24 24"><path d="M7 4.5h10v15l-5-4-5 4z"/></symbol>
+    <symbol id="i-points" viewBox="0 0 24 24"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/></symbol>
+    <symbol id="i-coche" viewBox="0 0 24 24"><path d="m5.5 12.5 4.2 4.2 9-9.4"/></symbol>
+    <symbol id="i-corbeille" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.8h4V7M7 7l.8 12.2h8.4L17 7"/></symbol>
+    <symbol id="i-envoi" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 4l4 3.5M7 11H5.5v8.5h13V11H17"/></symbol>
+    <symbol id="i-crayon" viewBox="0 0 24 24"><path d="M5 19l.8-3.8L16 5l3 3L8.800 18.200z"/></symbol>
+  </defs>
+</svg>
+
+<div id="ambiance" aria-hidden="true"></div>
+
+<main id="bibliotheque">
+  <header class="tete">
+    <h1>Bibliothèque</h1>
+    <div class="verre groupe">
+      <button id="b-tri" class="rond" aria-label="Trier"><svg><use href="#i-tri"/></svg></button>
+      <button id="b-ajout" class="rond" aria-label="Ajouter des livres"><svg><use href="#i-plus"/></svg></button>
+    </div>
+  </header>
+  <section id="reprendre" hidden></section>
+  <section id="grille" aria-label="Livres"></section>
+  <section id="vide" hidden></section>
+</main>
+
+<nav id="barre" aria-label="Filtres">
+  <div class="verre onglets" id="onglets">
+    <span class="lentille" aria-hidden="true"></span>
+    <button data-filtre="tous" aria-pressed="true">Tous</button>
+    <button data-filtre="cours" aria-pressed="false">En cours</button>
+    <button data-filtre="finis" aria-pressed="false">Terminés</button>
+  </div>
+  <div class="verre recherche" id="recherche">
+    <button id="b-loupe" class="rond" aria-label="Rechercher dans la bibliothèque"><svg><use href="#i-loupe"/></svg></button>
+    <input id="q" type="search" placeholder="Titre ou auteur" autocomplete="off" aria-label="Titre ou auteur" tabindex="-1">
+    <button id="b-fin-recherche" class="rond" aria-label="Fermer la recherche" tabindex="-1"><svg><use href="#i-x"/></svg></button>
+  </div>
+</nav>
+
+<section id="lecteur" hidden aria-label="Lecture">
+  <div id="page"></div>
+  <p id="pied"><span id="pied-chap"></span><span id="pied-pct"></span></p>
+  <div id="voile" aria-hidden="true"></div>
+  <div class="barre-haut">
+    <button id="l-retour" class="verre rond seul" aria-label="Retour à la bibliothèque"><svg><use href="#i-retour"/></svg></button>
+    <p class="verre titre-lu" id="l-titre"></p>
+    <button id="l-signet" class="verre rond seul" aria-label="Ajouter un signet" aria-pressed="false"><svg><use href="#i-signet"/></svg></button>
+  </div>
+  <div class="barre-bas verre">
+    <div class="piste">
+      <input id="l-curseur" type="range" min="0" max="1" step="0.0001" value="0" aria-label="Position dans le livre">
+      <p><span id="l-chap"></span><span id="l-pos"></span></p>
+    </div>
+    <div class="outils">
+      <button id="l-sommaire"><svg><use href="#i-liste"/></svg>Sommaire</button>
+      <button id="l-chercher"><svg><use href="#i-loupe"/></svg>Chercher</button>
+      <button id="l-reglages"><b class="aa" aria-hidden="true">Aa</b>Affichage</button>
+    </div>
+  </div>
+</section>
+
+<dialog id="feuille" class="verre"></dialog>
+<div id="annonce" class="verre" role="status" hidden></div>
+<input id="fichiers" type="file" multiple hidden>
+</body>
+</html>
