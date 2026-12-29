@@ -343,6 +343,7 @@ class View {
         const { width, height, margin } = this.#layout
         const vertical = this.#vertical
         const doc = this.document
+        if (!doc?.body) return // [Marge] page déjà remplacée
         for (const el of doc.body.querySelectorAll('img, svg, video')) {
             // preserve max size if they are already set
             const { maxHeight, maxWidth } = doc.defaultView.getComputedStyle(el)
@@ -753,7 +754,7 @@ export class Paginator extends HTMLElement {
         return { height, width, margin, gap, columnWidth }
     }
     render() {
-        if (!this.#view) return
+        if (!this.#view?.document?.body) return
         this.#view.render(this.#beforeRender({
             vertical: this.#vertical,
             rtl: this.#rtl,
@@ -833,6 +834,7 @@ export class Paginator extends HTMLElement {
     #onTouchMove(e) {
         const state = this.#touchState
         if (!state || state.pinched) return
+        if (this.hasAttribute('sans-glisse')) return // [Marge] geste géré par lecteur.js
         // [Marge] ne pas tourner la page pendant une sélection de texte
         const sel = e.target?.ownerDocument?.getSelection?.()
         if (sel && !sel.isCollapsed) return
@@ -958,6 +960,7 @@ export class Paginator extends HTMLElement {
             this.start - size, this.end - size, this.#getRectMapper())
     }
     #afterScroll(reason) {
+        if (!this.#view?.document?.body) return // [Marge] page en cours de remplacement
         const range = this.#getVisibleRange()
         this.#lastVisibleRange = range
         // don't set new anchor if relocation was to scroll to anchor

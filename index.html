@@ -2,13 +2,13 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Marge</title>
+<title>Super Book</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' blob: data:; font-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'self' blob: data:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' blob: data:; img-src 'self' blob: data:; font-src 'self' blob: data:; media-src 'self' blob: data:; connect-src 'self' blob: data: https://www.googleapis.com https://oauth2.googleapis.com https://api.dropboxapi.com https://content.dropboxapi.com https://*.workers.dev; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="description" content="Ma liseuse : EPUB, AZW3, MOBI, PDF, CBZ, CBR, hors ligne.">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Marge">
+<meta name="apple-mobile-web-app-title" content="Super Book">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#e9ebee" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0e1013" media="(prefers-color-scheme: dark)">
@@ -33,6 +33,11 @@
     <symbol id="i-corbeille" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.8h4V7M7 7l.8 12.2h8.4L17 7"/></symbol>
     <symbol id="i-envoi" viewBox="0 0 24 24"><path d="M12 15V4M8 7.5 12 4l4 3.5M7 11H5.5v8.5h13V11H17"/></symbol>
     <symbol id="i-crayon" viewBox="0 0 24 24"><path d="M5 19l.8-3.8L16 5l3 3L8.800 18.200z"/></symbol>
+    <symbol id="i-pile" viewBox="0 0 24 24"><path d="M8 8.500h10.500v12H8zM5 17V5h10.500"/></symbol>
+    <symbol id="i-poignee" viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></symbol>
+    <symbol id="i-nuage" viewBox="0 0 24 24"><path d="M7.200 18.500a4.200 4.200 0 0 1-.4-8.400 5.600 5.600 0 0 1 10.800-.6 4.500 4.500 0 0 1-.4 9z"/></symbol>
+    <symbol id="i-recevoir" viewBox="0 0 24 24"><path d="M12 4v11M7.800 11 12 15.200 16.200 11M5.500 19.500h13"/></symbol>
+    <symbol id="i-sync" viewBox="0 0 24 24"><path d="M19 8.500A7.500 7.500 0 0 0 5.600 8M5 15.500A7.500 7.500 0 0 0 18.400 16M19.200 4.500v4h-4M4.800 19.500v-4h4"/></symbol>
   </defs>
 </svg>
 
@@ -40,8 +45,10 @@
 
 <main id="bibliotheque">
   <header class="tete">
+    <button id="b-parent" class="verre rond seul" aria-label="Retour aux collections" hidden><svg><use href="#i-retour"/></svg></button>
     <h1>Bibliothèque</h1>
     <div class="verre groupe">
+      <button id="b-nuage" class="rond" aria-label="Mes drives"><svg><use href="#i-nuage"/></svg></button>
       <button id="b-tri" class="rond" aria-label="Trier"><svg><use href="#i-tri"/></svg></button>
       <button id="b-ajout" class="rond" aria-label="Ajouter des livres"><svg><use href="#i-plus"/></svg></button>
     </div>
@@ -51,12 +58,12 @@
   <section id="vide" hidden></section>
 </main>
 
-<nav id="barre" aria-label="Filtres">
+<nav id="barre" aria-label="Sections">
   <div class="verre onglets" id="onglets">
     <span class="lentille" aria-hidden="true"></span>
-    <button data-filtre="tous" aria-pressed="true">Tous</button>
-    <button data-filtre="cours" aria-pressed="false">En cours</button>
-    <button data-filtre="finis" aria-pressed="false">Terminés</button>
+    <button data-onglet="livres" aria-pressed="true">Livres</button>
+    <button data-onglet="cours" aria-pressed="false">En cours</button>
+    <button data-onglet="collections" aria-pressed="false">Collections</button>
   </div>
   <div class="verre recherche" id="recherche">
     <button id="b-loupe" class="rond" aria-label="Rechercher dans la bibliothèque"><svg><use href="#i-loupe"/></svg></button>
@@ -66,8 +73,8 @@
 </nav>
 
 <section id="lecteur" hidden aria-label="Lecture">
-  <div id="page"></div>
-  <p id="pied"><span id="pied-chap"></span><span id="pied-pct"></span></p>
+  <div id="page"><canvas id="calque" hidden aria-hidden="true"></canvas></div>
+  <p id="attente" role="status" hidden>Ouverture…</p>
   <div id="voile" aria-hidden="true"></div>
   <div class="barre-haut">
     <button id="l-retour" class="verre rond seul" aria-label="Retour à la bibliothèque"><svg><use href="#i-retour"/></svg></button>

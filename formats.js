@@ -175,6 +175,11 @@ export const ouvrirLivre = async (blob, format, titre = '') => {
 const texte = x => !x ? '' : typeof x === 'string' ? x : (x.fr ?? Object.values(x)[0] ?? '')
 const personne = x => Array.isArray(x) ? x.map(personne).filter(Boolean).join(', ')
     : typeof x === 'string' ? x : texte(x?.name)
+const serieDe = m => {
+    const s = [m.belongsTo?.series].flat()[0]
+    const nom = texte(s?.name).trim()
+    return nom ? { nom, tome: Number.isFinite(+s.position) ? +s.position : null } : null
+}
 const nomPropre = nom => nom.replace(/\.(fb2\.zip|kepub\.epub|[a-z0-9]{2,5})$/i, '').replace(/_+/g, ' ').trim()
 
 const reduire = async blob => {
@@ -211,7 +216,7 @@ export const preparer = async file => {
         nom: file.name, taille: file.size, format,
         titre: format === 'cbz' ? nom : texte(m.title).trim() || nom,
         auteur: personne(m.author).trim(),
-        couverture, ajout: Date.now(), ouvert: 0, position: null, progression: 0, fini: false,
+        serie: serieDe(m), couverture, ajout: Date.now(), ouvert: 0, position: null, progression: 0, fini: false,
         signets: [], rtl: livre.dir === 'rtl', double: true, inverse: false,
     }
     try { livre.destroy?.() } catch { /* sans gravité */ }

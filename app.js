@@ -1,9 +1,16 @@
-// Bibliothèque : import, tri, filtres, recherche.
-import { tousLesLivres, ajouter, enregistrer, supprimer, lireFichier, reglages } from './stockage.js'
+// Bibliothèque : import, collections, ordre, recherche.
+import { toutesLesCollections, enregistrerCollection, supprimerCollection, tousLesLivres, ajouter, enregistrer, supprimer, lireFichier, garderFichier, reglages } from './stockage.js'
+import { DRIVES, lies, lie, pret, compte, delier, retourConnexion, ErreurDrive } from './drives.js'
+import * as S from './synchro.js'
 import { $, el, icone, feuille, fermerFeuille, annoncer } from './outils.js'
 
-const P = reglages.lire('marge-biblio', { tri: 'recent', filtre: 'tous' })
-let livres = [], requete = ''
+const P = reglages.lire('marge-biblio', { tri: 'recent', filtre: 'tous', onglet: 'livres' })
+if (P.filtre === 'cours') P.filtre = 'tous' // devenu un onglet
+let livres = [], collections = [], ordre = [], ouverte = null, requete = ''
+let ordreMaj = 0, choisi = null, enLecture = null
+// toute modification est datée : c'est ce qui départage deux appareils
+const sauverCollection = c => { c.maj = Date.now(); S.bientot(1500); return enregistrerCollection(c) }
+const dater = l => { l.maj = Date.now(); S.bientot(1500); return enregistrer(l) }
 const urls = new Map()
 const lecteur = () => import('./lecteur.js')
 
@@ -25,6 +32,7 @@ const TRIS = {
     recent: ['Lecture récente', (a, b) => (b.ouvert || b.ajout) - (a.ouvert || a.ajout)],
     ajout: ['Date d’ajout', (a, b) => b.ajout - a.ajout],
     titre: ['Titre', (a, b) => alpha(a.titre, b.titre)],
+    perso: ['Mon ordre', (a, b) => ordre.indexOf(a.id) - ordre.indexOf(b.id) || b.ajout - a.ajout],
     auteur: ['Auteur', (a, b) => alpha(a.auteur || '\uffff', b.auteur || '\uffff') || alpha(a.titre, b.titre)],
 }
 const reste = m => m == null ? '' : m < 1 ? 'Presque fini' : m < 60 ? `Encore ${Math.round(m)} min` : `Encore ${Math.floor(m / 60)} h ${String(Math.round(m % 60)).padStart(2, '0')}`
@@ -41,70 +49,166 @@ const ambiance = l => {
     requestAnimationFrame(() => requestAnimationFrame(() => i.classList.add('la')))
 }
 
-const lire = async l => {
-    try { (await lecteur()).ouvrir(l, afficher) }
-    catch (e) { console.error(e); annoncer('La liseuse n’a pas pu se charger. Reconnecte-toi une fois puis réessaie.') }
+const souci = e => {
+    if (!(e instanceof ErreurDrive)) { console.error(e); return annoncer(e?.name === 'QuotaExceededError' ? 'Il n’y a plus assez de place sur cet appareil.' : 'Une erreur est survenue. Réessaie.') }
+    if (e.code === 'expire') return demanderReconnexion()
+    annoncer(e.message, { duree: 6000 })
 }
+const demanderReconnexion = () => {
+    const d = lies().find(x => !pret(x.id))
+    if (d) annoncer(`${d.nom} demande une reconnexion.`, { duree: 7000, libelle: 'Reconnecter', action: () => d.connecter() })
+}
+const attendre = (p, ms) => Promise.race([p, new Promise(ok => setTimeout(ok, ms))])
+const lire = async l => {
+    if (enLecture) return
+    try { await S.telecharger(l) } catch (e) { return souci(e) }
+    // reprendre là où un autre appareil s'est arrêté, sans bloquer si le réseau est lent
+    if (navigator.onLine && lies().some(d => pret(d.id))) await attendre(S.synchroniser(), 1800)
+    if (enLecture || l.distant) return
+    if (l.fini && l.progression >= .99) Object.assign(l, { position: null, progression: 0, page: 0 }) // relecture
+    choisi = l; enLecture = l
+    try {
+        const { ouvrir } = await lecteur()
+        ouvrir(l, () => { enLecture = null; afficher(); S.bientot(100) })
+    } catch (e) { enLecture = null; console.error(e); return annoncer('La liseuse n’a pas pu se charger. Reconnecte-toi une fois puis réessaie.') }
+    if (S.O.auto && S.destination() && !l.drive) { l.aEnvoyer = true; setTimeout(() => S.envoyer(l), 3000) }
+}
+
+const FILTRES = { tous: 'Bibliothèque', nonlus: 'Non lus', finis: 'Terminés' }
+const livreDe = id => livres.find(l => l.id === id)
+const contenuDe = c => c.livres.map(livreDe).filter(Boolean)
+const pages = l => l.pages ? `Page ${l.page} sur ${l.pages}` : ''
+const nb = (n, mot) => `${n} ${mot}${n > 1 ? 's' : ''}`
+
+const carteLivre = (l, rang) => {
+    const c = couverture(l)
+    if (l.fini) c.append(el('span', { class: 'ruban' }, icone('coche')))
+    else if (l.ouvert && l.progression >= .005) c.append(el('span', { class: 'ruban' }, l.page ? String(l.page) : ''))
+    const legende = el('span', { class: 'legende' }, el('b', {}, l.titre), el('small', {}, l.auteur || l.format.toUpperCase()))
+    if (l.distant) c.append(el('span', { class: 'ailleurs', title: 'Dans ton drive' }, icone('nuage')))
+    if (rang) c.append(el('span', { class: 'rang' }, String(rang)))
+    return el('article', { class: 'livre', 'data-id': l.id },
+        el('button', { onclick: () => selectionner(l), 'aria-pressed': 'false' }, c, legende),
+        el('button', { class: 'plus', 'aria-label': `Options pour ${l.titre}`, onclick: () => options(l) }, icone('points')))
+}
+const pile = c => {
+    const p = el('span', { class: 'pile' })
+    const trois = contenuDe(c).slice(0, 3)
+    for (const l of trois.reverse()) p.append(couverture(l))
+    if (!trois.length) p.append(el('span', { class: 'couv creuse' }, icone('pile')))
+    return p
+}
+const carteCollection = c => el('article', { class: 'livre' },
+    el('button', { onclick: () => entrer(c) }, pile(c), el('span', { class: 'legende' }, el('b', {}, c.nom), el('small', {}, nb(contenuDe(c).length, 'livre')))),
+    el('button', { class: 'plus', 'aria-label': `Options pour ${c.nom}`, onclick: () => optionsCollection(c) }, icone('points')))
+const entrer = c => { ouverte = c; choisi = null; chercher(false); scrollTo({ top: 0 }) }
 
 const afficher = () => {
     const q = sansAccent(requete.trim())
-    const liste = livres
-        .filter(l => P.filtre === 'tous' || (P.filtre === 'cours' ? enCours(l) : l.fini))
-        .filter(l => !q || sansAccent(`${l.titre} ${l.auteur}`).includes(q))
-        .sort(TRIS[P.tri][1])
-    const grille = $('#grille')
-    grille.replaceChildren(...liste.map(l => {
-        const c = couverture(l)
-        if (l.fini) c.append(el('span', { class: 'ruban' }, icone('coche')))
-        else if (l.progression >= .01) c.append(el('span', { class: 'ruban' }, `${Math.round(l.progression * 100)}%`))
-        const legende = el('span', { class: 'legende' }, el('b', {}, l.titre), el('small', {}, l.auteur || l.format.toUpperCase()))
-        return el('article', { class: 'livre' },
-            el('button', { onclick: () => lire(l) }, c, legende),
-            el('button', { class: 'plus', 'aria-label': `Options pour ${l.titre}`, onclick: () => options(l) }, icone('points')))
-    }))
+    const cherche = l => !q || sansAccent(`${l.titre} ${l.auteur} ${l.serie?.nom ?? ''}`).includes(q)
+    const enColl = P.onglet === 'collections', grille = $('#grille')
+    let liste
+    if (ouverte) {
+        liste = contenuDe(ouverte).filter(cherche)
+        grille.replaceChildren(...liste.map(l => carteLivre(l, ouverte.livres.filter(livreDe).indexOf(l.id) + 1)))
+    } else if (enColl) {
+        liste = collections.filter(c => !q || sansAccent(c.nom).includes(q)).sort((a, b) => alpha(a.nom, b.nom))
+        grille.replaceChildren(...liste.map(carteCollection))
+    } else {
+        liste = livres.filter(cherche)
+            .filter(l => P.onglet === 'cours' ? enCours(l) : P.filtre === 'tous' || (P.filtre === 'finis' ? l.fini : !l.fini && !l.ouvert))
+            .sort(P.onglet === 'cours' ? TRIS.recent[1] : TRIS[P.tri][1])
+        grille.replaceChildren(...liste.map(l => carteLivre(l)))
+    }
     for (const a of grille.children) a.style.setProperty('--h-legende', `${a.querySelector('.legende').offsetHeight + 7}px`)
 
-    const recent = livres.filter(enCours).sort((a, b) => b.ouvert - a.ouvert)[0]
-    const R = $('#reprendre')
-    R.hidden = !recent || P.filtre !== 'tous' || !!q
-    if (!R.hidden) R.replaceChildren(el('button', { class: 'verre carte', onclick: () => lire(recent) }, couverture(recent),
-        el('span', {}, el('small', {}, 'Reprendre'), el('strong', {}, recent.titre), el('small', {}, recent.auteur),
-            el('span', { class: 'jauge' }, el('i', { style: `width:${recent.progression * 100}%` })),
-            el('small', {}, [`${Math.round(recent.progression * 100)} %`, reste(recent.reste)].filter(Boolean).join(' · ')))))
-    ambiance(recent ?? livres.filter(l => l.couverture).sort(TRIS.recent[1])[0])
+    $('h1').textContent = ouverte ? ouverte.nom : enColl ? 'Collections' : P.onglet === 'cours' ? 'En cours' : FILTRES[P.filtre]
+    $('#b-parent').hidden = !ouverte
+    $('#b-tri').hidden = !ouverte && P.onglet !== 'livres'
+    $('#b-tri').setAttribute('aria-label', ouverte ? 'Options de la collection' : 'Trier et filtrer')
+    $('#b-tri use').setAttribute('href', ouverte ? '#i-points' : '#i-tri')
+    $('#b-ajout').setAttribute('aria-label', ouverte ? 'Ajouter des livres à la collection' : enColl ? 'Créer une collection' : 'Ajouter des livres')
+
+    enHaut(liste)
 
     const V = $('#vide')
     V.hidden = liste.length > 0
-    $('#barre').hidden = !livres.length
-    if (!V.hidden) V.replaceChildren(livres.length
-        ? el('p', {}, q ? `Aucun livre ne correspond à « ${requete.trim()} ».` : P.filtre === 'cours' ? 'Aucune lecture en cours.' : 'Aucun livre terminé pour l’instant.')
-        : el('div', { class: 'verre' }, el('h2', {}, 'Ajoute ton premier livre'),
-            el('p', {}, 'EPUB, AZW3, MOBI, PDF, CBZ, CBR, FB2 ou TXT. Tes fichiers restent sur cet appareil.'),
-            el('button', { class: 'plein', onclick: choisir }, icone('plus'), 'Choisir des fichiers')))
+    $('#barre').hidden = !livres.length && !collections.length
+    if (!V.hidden) V.replaceChildren(...(q ? [el('p', {}, `Aucun résultat pour « ${requete.trim()} ».`)]
+        : ouverte ? [invite('Cette collection est vide', 'Choisis des livres dans ta bibliothèque ou importe-en de nouveaux.', 'Ajouter des livres', () => remplir(ouverte))]
+        : enColl ? [invite('Regroupe tes séries', 'Crée une collection, ajoute tes livres et range-les dans l’ordre de lecture.', 'Créer une collection', () => nommer())]
+        : livres.length ? [el('p', {}, P.onglet === 'cours' ? 'Aucune lecture en cours.' : P.filtre === 'finis' ? 'Aucun livre terminé pour l’instant.' : 'Tu as déjà ouvert tous tes livres.')]
+        : [invite('Ajoute ton premier livre', 'EPUB, AZW3, MOBI, PDF, CBZ, CBR, FB2 ou TXT. Tes fichiers restent sur cet appareil.', 'Choisir des fichiers', () => choisir())]))
     placerLentille()
 }
+// la bulle du haut : livre choisi, sinon lecture en cours, sinon prochain tome de la collection
+const enHaut = (liste = null) => {
+    const R = $('#reprendre'), recents = livres.filter(enCours).sort((a, b) => b.ouvert - a.ouvert)
+    let l = livres.includes(choisi) ? choisi : null
+    if (ouverte) {
+        const c = contenuDe(ouverte)
+        if (!c.includes(l)) l = c.filter(enCours).sort((a, b) => b.ouvert - a.ouvert)[0] ?? c.find(x => !x.fini) ?? c[0]
+    } else l ??= requete.trim() ? null : recents[0]
+    R.hidden = !l || (P.onglet === 'collections' && !ouverte)
+    for (const a of $('#grille').children) {
+        const la = !R.hidden && a.dataset.id === l?.id
+        a.classList.toggle('choisi', la)
+        if (a.dataset.id) a.firstElementChild.setAttribute('aria-pressed', la)
+    }
+    ambiance(l?.couverture ? l : recents.find(x => x.couverture) ?? livres.filter(x => x.couverture).sort(TRIS.recent[1])[0])
+    if (R.hidden) return
+    const t = S.etat.transferts.get(l.id), entame = l.ouvert && !l.fini
+    const verbe = l.fini ? 'Relire' : entame ? 'Reprendre' : 'Commencer'
+    const infos = entame ? [pages(l), reste(l.reste)].filter(Boolean).slice(0, 2).join(' · ')
+        : l.fini ? (l.pages ? nb(l.pages, 'page') : '') : [l.nom.split('.').pop().toUpperCase(), poids(l.taille)].join(' · ')
+    const lieu = t ? (t.sens === 'envoi' ? `Envoi vers ton drive, ${Math.round(t.part * 100)} %` : 'Téléchargement…')
+        : l.distant ? `Dans ${DRIVES[l.drive.d].nom}, à télécharger` : ''
+    R.replaceChildren(el('div', { class: 'verre carte' }, couverture(l),
+        el('div', { class: 'infos' }, el('small', {}, l.fini ? 'Terminé' : entame ? 'En cours' : 'Pas encore commencé'), el('strong', {}, l.titre), l.auteur ? el('small', {}, l.auteur) : null,
+            entame ? el('span', { class: 'jauge' }, el('i', { style: `width:${l.progression * 100}%` })) : null,
+            infos ? el('small', { class: 'libre' }, infos) : null, lieu ? el('small', {}, lieu) : null,
+            el('button', { class: 'plein', disabled: t?.sens === 'reception', onclick: () => lire(l) }, l.distant && !t ? icone('recevoir') : null,
+                t?.sens === 'reception' ? `${Math.round(t.part * 100)} %` : verbe))))
+}
+const selectionner = l => {
+    choisi = l
+    enHaut()
+    scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+}
+const poids = o => o < 1048576 ? `${Math.max(1, Math.round(o / 1024))} Ko` : o < 1073741824 ? `${(o / 1048576).toFixed(1).replace('.', ',')} Mo` : `${(o / 1073741824).toFixed(1).replace('.', ',')} Go`
+const invite = (titre, texte, bouton, f) => el('div', { class: 'verre' }, el('h2', {}, titre), el('p', {}, texte), el('button', { class: 'plein', onclick: f }, icone('plus'), bouton))
 
 /* ---------- import ---------- */
-const choisir = () => $('#fichiers').click()
+let destination = null // collection qui recevra les fichiers importés
+const choisir = c => { destination = c ?? null; $('#fichiers').click() }
 // pas d'attribut « accept » : iOS grise les extensions qu'il ne connaît pas, dont .azw3
-$('#fichiers').addEventListener('change', e => { importer([...e.target.files]); e.target.value = '' })
+$('#fichiers').addEventListener('change', e => { importer([...e.target.files], destination); destination = null; e.target.value = '' })
 let occupe = false
-const importer = async fichiers => {
+const importer = async (fichiers, vers = ouverte) => {
     if (!fichiers.length) return
     if (occupe) return annoncer('Un import est déjà en cours.')
     occupe = true
     const erreurs = []
+    const pourCollection = []
     let ok = 0, deja = 0
     try {
         const { preparer, ErreurLivre } = await import('./formats.js')
         navigator.storage?.persist?.().catch(() => {})
         for (const [i, f] of fichiers.entries()) {
             annoncer(fichiers.length > 1 ? `Import ${i + 1} sur ${fichiers.length}…` : `Import de « ${f.name} »…`, { duree: 0 })
-            if (livres.some(l => l.nom === f.name && l.taille === f.size)) { deja++; continue }
+            const existe = livres.find(l => l.nom === f.name && l.taille === f.size)
+            if (existe?.distant) { // on a le fichier sous la main : inutile de le télécharger
+                try { const { blob } = await preparer(f); existe.distant = false; await garderFichier(existe, blob); ok++; pourCollection.push(existe) }
+                catch (e) { existe.distant = true; erreurs.push([f.name, e instanceof ErreurLivre ? e.message : 'Le fichier n’a pas pu être enregistré.']) }
+                continue
+            }
+            if (existe) { deja++; pourCollection.push(existe); continue }
             try {
                 const { fiche, blob } = await preparer(f)
+                S.reprendreLivre(fiche)
                 await ajouter(fiche, blob)
                 livres.push(fiche)
+                pourCollection.push(fiche)
                 ok++
                 afficher()
             } catch (e) {
@@ -113,11 +217,13 @@ const importer = async fichiers => {
                     : e?.name === 'QuotaExceededError' ? 'Il n’y a plus assez de place sur l’appareil.' : 'Le fichier n’a pas pu être enregistré.'])
             }
         }
+        if (vers) await ajouterA(vers, pourCollection)
+        afficher()
         if (erreurs.length) {
             $('#annonce').hidden = true
             const c = feuille(erreurs.length > 1 ? `${erreurs.length} fichiers non ajoutés` : 'Fichier non ajouté')
             for (const [n, m] of erreurs) c.append(el('div', { class: 'ligne' }, el('span', {}, n, el('small', {}, m))))
-        } else annoncer(ok ? `${ok} livre${ok > 1 ? 's' : ''} ajouté${ok > 1 ? 's' : ''}` : deja > 1 ? 'Ces livres sont déjà dans ta bibliothèque' : 'Ce livre est déjà dans ta bibliothèque')
+        } else annoncer(ok ? `${ok} livre${ok > 1 ? 's' : ''} ajouté${ok > 1 ? 's' : ''}${vers ? ` à « ${vers.nom} »` : ''}` : vers ? `Livres rangés dans « ${vers.nom} »` : deja > 1 ? 'Ces livres sont déjà dans ta bibliothèque' : 'Ce livre est déjà dans ta bibliothèque')
     } catch (e) {
         console.error(e)
         annoncer('L’import n’a pas pu démarrer. Recharge la page puis réessaie.')
@@ -132,25 +238,39 @@ globalThis.launchQueue?.setConsumer(async p => { if (p.files?.length) importer(a
 const ligne = (ic, texte, f, classe = '') => el('button', { class: `ligne ${classe}`, onclick: f }, icone(ic), el('span', {}, texte))
 const options = l => {
     const c = feuille(l.titre)
-    const mo = (l.taille / 1048576).toFixed(1).replace('.', ',')
-    c.append(el('p', { class: 'note', style: 'padding-top:0' }, [l.auteur, l.nom.split('.').pop().toUpperCase(), `${mo} Mo`].filter(Boolean).join(' · ')),
+    c.append(...[el('p', { class: 'note', style: 'padding-top:0' }, [l.auteur, l.nom.split('.').pop().toUpperCase(), poids(l.taille), pages(l), l.drive ? DRIVES[l.drive.d].nom : ''].filter(Boolean).join(' · ')),
         ligne('crayon', 'Modifier le titre et l’auteur', () => modifier(l)),
+        l.distant ? ligne('recevoir', 'Télécharger sur cet appareil', () => { fermerFeuille(); recevoir([l]) }) : null,
+        ...(!l.drive && !l.distant ? lies().map(d => ligne('nuage', `Envoyer vers ${d.nom}`, () => { fermerFeuille(); l.aEnvoyer = true; S.envoyer(l, d.id) })) : []),
+        ligne('pile', 'Ajouter à une collection', () => classer(l)),
+        ouverte ? ligne('x', `Retirer de « ${ouverte.nom} »`, async () => {
+            ouverte.livres = ouverte.livres.filter(i => i !== l.id)
+            await sauverCollection(ouverte); fermerFeuille(); afficher()
+        }) : null,
         ligne('coche', l.fini ? 'Marquer comme non lu' : 'Marquer comme terminé', async () => {
-            if (l.fini) Object.assign(l, { fini: false, progression: 0, position: null, ouvert: 0 })
+            if (l.fini) Object.assign(l, { fini: false, progression: 0, position: null, ouvert: 0, page: 0 })
             else l.fini = true
+            l.lu = Date.now(); S.bientot(1500)
             await enregistrer(l); fermerFeuille(); afficher()
         }),
-        ligne('envoi', 'Exporter le fichier', () => exporter(l)),
-        ligne('corbeille', 'Supprimer de cet appareil', () => {
+        l.distant ? null : ligne('envoi', 'Exporter le fichier', () => exporter(l)),
+        l.drive && !l.distant ? ligne('nuage', 'Retirer de cet appareil', async () => { await S.retirer(l); fermerFeuille(); annoncer(`Toujours disponible dans ${DRIVES[l.drive.d].nom}`) }) : null,
+        ligne('corbeille', l.drive ? 'Supprimer partout' : 'Supprimer de cet appareil', () => {
             const d = feuille('Supprimer ce livre ?')
-            d.append(el('p', { class: 'note', style: 'padding:0 0 18px' }, `« ${l.titre} », sa position de lecture et ses signets seront effacés de cet appareil. Cette action est définitive.`),
+            d.append(el('p', { class: 'note', style: 'padding:0 0 18px' }, `« ${l.titre} », sa position de lecture et ses signets seront effacés ${l.drive ? `de tous tes appareils et de ${DRIVES[l.drive.d].nom}` : 'de cet appareil. Cette action est définitive'}.`),
                 el('button', { class: 'plein', style: 'width:100%;background:#c22c14;color:#fff', onclick: async () => {
+                    if (l.drive) S.oublierLivre(l)
                     await supprimer(l.id)
+                    if (choisi === l) choisi = null
                     livres = livres.filter(x => x !== l)
+                    for (const c of collections.filter(c => c.livres.includes(l.id))) {
+                        c.livres = c.livres.filter(i => i !== l.id)
+                        await sauverCollection(c)
+                    }
                     if (urls.has(l.id)) { URL.revokeObjectURL(urls.get(l.id)); urls.delete(l.id) }
                     fermerFeuille(); afficher(); annoncer('Livre supprimé')
                 } }, 'Supprimer'))
-        }, 'danger'))
+        }, 'danger')].filter(Boolean))
 }
 const modifier = l => {
     const c = feuille('Modifier')
@@ -158,7 +278,7 @@ const modifier = l => {
     const a = el('input', { class: 'champ', value: l.auteur, 'aria-label': 'Auteur', placeholder: 'Auteur', style: 'margin:10px 0 18px' })
     c.append(t, a, el('button', { class: 'plein', style: 'width:100%', onclick: async () => {
         l.titre = t.value.trim() || l.titre; l.auteur = a.value.trim()
-        await enregistrer(l); fermerFeuille(); afficher()
+        await dater(l); fermerFeuille(); afficher()
     } }, 'Enregistrer'))
 }
 const exporter = async l => {
@@ -173,6 +293,214 @@ const exporter = async l => {
     setTimeout(() => URL.revokeObjectURL(u), 60000)
 }
 
+/* ---------- mes drives ---------- */
+const recevoir = async l => { for (const x of l) { try { await S.telecharger(x) } catch (e) { return souci(e) } } annoncer(l.length > 1 ? `${l.length} livres disponibles hors ligne` : 'Disponible hors ligne') }
+const deposer = l => { for (const x of l) { x.aEnvoyer = true; S.envoyer(x) } }
+let panneau = null
+const montrerDrives = () => {
+    const f = feuille('Mes drives', { fermeture: () => { panneau = null } })
+    panneau = f
+    remplirDrives()
+}
+const remplirDrives = () => {
+    const f = panneau, L = lies()
+    if (!f?.isConnected) return
+    f.replaceChildren(el('p', { class: 'note', style: 'padding-top:0' }, 'Les livres que tu lis sont copiés dans ton drive. Ta page, tes signets et tes collections te suivent sur tous tes appareils liés.'))
+    for (const d of Object.values(DRIVES)) {
+        const la = lie(d.id), err = S.etat.erreurs[d.id]
+        const statut = !d.configure ? 'À configurer dans config.js' : !la ? 'Non lié' : err?.code === 'reseau' ? 'Hors ligne' : !pret(d.id) || err?.code === 'expire' ? 'À reconnecter'
+            : err ? err.texte : ['Lié', compte(d.id)].filter(Boolean).join(' · ')
+        const b = !d.configure ? null : !la ? el('button', { class: 'puce', onclick: () => d.connecter() }, 'Lier')
+            : !pret(d.id) ? el('button', { class: 'puce', onclick: () => d.connecter() }, 'Reconnecter')
+            : el('button', { class: 'puce', onclick: async () => { delier(d.id); await S.quitter(d.id); remplirDrives(); etatNuage(); annoncer(`${d.nom} est délié. Les livres téléchargés restent ici.`) } }, 'Délier')
+        f.append(el('div', { class: 'ligne' }, icone('nuage'), el('span', {}, d.nom, el('small', {}, statut)), b))
+    }
+    if (!L.length) return
+    if (L.length > 1) {
+        const g = el('div', { class: 'segments', role: 'group' })
+        for (const d of L) g.append(el('button', { 'aria-pressed': S.destination() === d.id, onclick: () => { S.O.vers = d.id; S.garderOptions(); remplirDrives() } }, d.nom))
+        f.append(el('div', { class: 'reg' }, el('p', {}, 'Envoyer les livres vers'), g))
+    }
+    const i = el('input', { type: 'checkbox', role: 'switch' })
+    i.checked = S.O.auto
+    i.addEventListener('change', () => { S.O.auto = i.checked; S.garderOptions() })
+    f.append(el('label', { class: 'bascule' }, el('span', {}, 'Envoi automatique', el('small', {}, 'Dès que tu commences un livre')), i))
+    const seuls = livres.filter(l => !l.drive && !l.distant), envois = [...S.etat.transferts.values()].filter(t => t.sens === 'envoi').length || livres.some(l => l.aEnvoyer && !l.drive)
+    if (seuls.length) f.append(envois ? el('p', { class: 'note' }, `Envoi en cours : il reste ${nb(seuls.filter(l => l.aEnvoyer).length || 1, 'livre')}.`)
+        : ligne('nuage', `Envoyer toute ma bibliothèque (${nb(seuls.length, 'livre')}, ${poids(seuls.reduce((s, l) => s + l.taille, 0))})`, () => { deposer(seuls); remplirDrives() }))
+    const loin = livres.filter(l => l.distant)
+    if (loin.length) f.append(ligne('recevoir', `Tout télécharger ici (${nb(loin.length, 'livre')}, ${poids(loin.reduce((s, l) => s + l.taille, 0))})`, () => { fermerFeuille(); recevoir(loin) }))
+    f.append(ligne('sync', S.etat.actif ? 'Synchronisation…' : 'Synchroniser maintenant', () => { S.synchroniser(); S.reprendreEnvois() }))
+    if (S.O.derniere) f.append(el('p', { class: 'note' }, `Dernière synchronisation : ${new Date(S.O.derniere).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`))
+}
+const etatNuage = () => {
+    const b = $('#b-nuage'), L = lies()
+    b.classList.toggle('lie', L.length > 0)
+    b.classList.toggle('actif', S.etat.actif || S.etat.transferts.size > 0)
+    b.classList.toggle('alerte', L.some(d => !pret(d.id) || (S.etat.erreurs[d.id] && S.etat.erreurs[d.id].code !== 'reseau')))
+}
+$('#b-nuage').addEventListener('click', montrerDrives)
+addEventListener('synchro', () => { etatNuage(); if (!enLecture) enHaut(); remplirDrives() })
+let signale = 0
+addEventListener('position-ailleurs', ({ detail: d }) => {
+    if (d.lu === signale) return
+    signale = d.lu
+    annoncer('Tu as avancé dans ce livre sur un autre appareil.', { duree: 9000, libelle: 'Y aller', action: async () => (await lecteur()).allerA(d.position) })
+})
+
+/* ---------- collections ---------- */
+const nouvelId = () => crypto.randomUUID?.() ?? String(Date.now() + Math.random())
+// ordre de départ : numéro de tome s'il est dans le fichier, sinon titre
+const parTome = (a, b) => (a.serie?.tome ?? Infinity) - (b.serie?.tome ?? Infinity) || alpha(a.titre, b.titre)
+const comparerTome = (a, b) => { const x = parTome(a, b); return Number.isNaN(x) ? alpha(a.titre, b.titre) : x }
+const ajouterA = async (c, l) => {
+    c.livres.push(...l.filter(x => !c.livres.includes(x.id)).sort(comparerTome).map(x => x.id))
+    await sauverCollection(c)
+}
+const nommer = (c, premiers = []) => {
+    const f = feuille(c ? 'Renommer la collection' : 'Nouvelle collection')
+    const serie = premiers[0]?.serie?.nom ?? ''
+    const n = el('input', { class: 'champ', value: c?.nom ?? serie, placeholder: 'Harry Potter', 'aria-label': 'Nom de la collection', enterkeyhint: 'done' })
+    const valider = async () => {
+        const nom = n.value.trim()
+        if (!nom) return n.focus()
+        if (c) { c.nom = nom; await sauverCollection(c); fermerFeuille(); return afficher() }
+        const x = { id: nouvelId(), nom, livres: [] }
+        collections.push(x)
+        await ajouterA(x, premiers)
+        fermerFeuille()
+        P.onglet = 'collections'; reglages.ecrire('marge-biblio', P); onglets()
+        entrer(x)
+        if (!premiers.length && livres.length) remplir(x)
+    }
+    n.addEventListener('keydown', e => { if (e.key === 'Enter') valider() })
+    f.append(n, el('button', { class: 'plein', style: 'width:100%;margin-top:16px', onclick: valider }, c ? 'Enregistrer' : 'Créer'))
+    n.focus()
+}
+const vignette = l => { const v = couverture(l); v.classList.add('mini'); return v }
+// choisir des livres de la bibliothèque pour une collection
+const remplir = c => {
+    const f = feuille(`Ajouter à « ${c.nom} »`)
+    const choisis = new Set()
+    const q = el('input', { class: 'champ', type: 'search', placeholder: 'Titre ou auteur', 'aria-label': 'Titre ou auteur' })
+    const liste = el('div')
+    const bouton = el('button', { class: 'plein colle', onclick: async () => {
+        await ajouterA(c, [...choisis].map(livreDe)); fermerFeuille(); afficher()
+    } })
+    const maj = () => { bouton.disabled = !choisis.size; bouton.textContent = choisis.size ? `Ajouter ${nb(choisis.size, 'livre')}` : 'Choisis des livres' }
+    const montrer = () => {
+        const s = sansAccent(q.value.trim())
+        const l = livres.filter(x => !c.livres.includes(x.id) && (!s || sansAccent(`${x.titre} ${x.auteur} ${x.serie?.nom ?? ''}`).includes(s))).sort(TRIS.titre[1])
+        liste.replaceChildren(...l.map(x => {
+            const b = el('button', { class: 'ligne choix', 'aria-pressed': choisis.has(x.id), onclick: () => {
+                choisis.has(x.id) ? choisis.delete(x.id) : choisis.add(x.id)
+                b.setAttribute('aria-pressed', choisis.has(x.id)); maj()
+            } }, vignette(x), el('span', {}, x.titre, el('small', {}, x.auteur)), el('i', { class: 'rond-choix' }, icone('coche')))
+            return b
+        }))
+        if (!l.length) liste.append(el('p', { class: 'note' }, s ? 'Aucun livre ne correspond.' : 'Tous tes livres sont déjà dans cette collection.'))
+    }
+    q.addEventListener('input', montrer)
+    montrer(); maj()
+    f.append(ligne('plus', 'Importer de nouveaux fichiers', () => { fermerFeuille(); choisir(c) }), q, liste, bouton)
+}
+// ranger un livre dans une ou plusieurs collections
+const classer = l => {
+    const f = feuille('Collections')
+    for (const c of [...collections].sort((a, b) => alpha(a.nom, b.nom))) {
+        const b = el('button', { class: 'ligne choix', 'aria-pressed': c.livres.includes(l.id), onclick: async () => {
+            if (c.livres.includes(l.id)) { c.livres = c.livres.filter(i => i !== l.id); await sauverCollection(c) }
+            else await ajouterA(c, [l])
+            b.setAttribute('aria-pressed', c.livres.includes(l.id)); compteur.textContent = nb(contenuDe(c).length, 'livre'); afficher()
+        } })
+        const compteur = el('small', {}, nb(contenuDe(c).length, 'livre'))
+        b.append(el('span', {}, c.nom, compteur), el('i', { class: 'rond-choix' }, icone('coche')))
+        f.append(b)
+    }
+    f.append(ligne('plus', 'Nouvelle collection', () => nommer(null, [l])))
+}
+const optionsCollection = c => {
+    const f = feuille(c.nom)
+    const loin = contenuDe(c).filter(l => l.distant), seuls = contenuDe(c).filter(l => !l.drive && !l.distant)
+    f.append(...[ligne('liste', 'Changer l’ordre', () => reordonner(c.nom, contenuDe(c), async ids => { c.livres = [...ids, ...c.livres.filter(i => !ids.includes(i))]; await sauverCollection(c); afficher() })),
+        ligne('plus', 'Ajouter des livres', () => remplir(c)),
+        loin.length ? ligne('recevoir', `Télécharger pour lire hors ligne (${nb(loin.length, 'livre')})`, () => { fermerFeuille(); recevoir(loin) }) : null,
+        seuls.length && lies().length ? ligne('nuage', `Envoyer dans mon drive (${nb(seuls.length, 'livre')})`, () => { fermerFeuille(); deposer(seuls) }) : null,
+        ligne('crayon', 'Renommer', () => nommer(c)),
+        ligne('corbeille', 'Supprimer la collection', async () => {
+            S.oublierCollection(c)
+            await supprimerCollection(c.id)
+            collections = collections.filter(x => x !== c)
+            if (ouverte === c) ouverte = null
+            fermerFeuille(); afficher()
+            annoncer('Collection supprimée. Tes livres sont toujours là.', { libelle: 'Annuler', action: async () => { S.reprendreCollection(c); collections.push(c); await sauverCollection(c); afficher() } })
+        }, 'danger')].filter(Boolean))
+}
+
+/* ---------- changer l'ordre en glissant ---------- */
+const reordonner = (titre, liste, sauver) => {
+    const f = feuille(titre)
+    const zone = el('div', { class: 'ordre' })
+    const enregistrerOrdre = () => {
+        [...zone.children].forEach((r, i) => r.querySelector('.num').textContent = i + 1)
+        sauver([...zone.children].map(r => r.dataset.id))
+    }
+    const ranger = comparer => { zone.replaceChildren(...[...zone.children].sort((a, b) => comparer(livreDe(a.dataset.id), livreDe(b.dataset.id)))); enregistrerOrdre() }
+    const rangee = (l, i) => {
+        const poignee = el('button', { class: 'poignee', 'aria-label': `Déplacer ${l.titre}. Flèches haut et bas pour changer de place.` }, icone('poignee'))
+        const r = el('div', { class: 'ligne', 'data-id': l.id }, el('b', { class: 'num' }, String(i + 1)), vignette(l), el('span', {}, l.titre, el('small', {}, l.auteur)), poignee)
+        poignee.addEventListener('keydown', e => {
+            const v = e.key === 'ArrowUp' ? r.previousElementSibling : e.key === 'ArrowDown' ? r.nextElementSibling : null
+            if (!v) return
+            e.preventDefault()
+            e.key === 'ArrowUp' ? v.before(r) : v.after(r)
+            poignee.focus(); enregistrerOrdre()
+        })
+        poignee.addEventListener('pointerdown', e => {
+            e.preventDefault()
+            poignee.setPointerCapture(e.pointerId)
+            let y = e.clientY, base = r.offsetTop, y0 = e.clientY + f.scrollTop, boucle
+            r.classList.add('tenu')
+            const suivre = () => {
+                const bord = f.getBoundingClientRect()
+                if (y < bord.top + 50) f.scrollTop -= 7
+                else if (y > bord.bottom - 50) f.scrollTop += 7
+                const haut = base + y + f.scrollTop - y0, milieu = haut + r.offsetHeight / 2
+                const p = r.previousElementSibling, s = r.nextElementSibling
+                if (p && milieu < p.offsetTop + p.offsetHeight / 2) glisser(p, () => p.before(r))
+                else if (s && milieu > s.offsetTop + s.offsetHeight / 2) glisser(s, () => s.after(r))
+                r.style.transform = `translateY(${haut - r.offsetTop}px)`
+                boucle = requestAnimationFrame(suivre)
+            }
+            const bouger = ev => { y = ev.clientY }
+            const fin = () => {
+                cancelAnimationFrame(boucle)
+                poignee.removeEventListener('pointermove', bouger)
+                r.classList.remove('tenu'); r.style.transform = ''
+                enregistrerOrdre()
+            }
+            poignee.addEventListener('pointermove', bouger)
+            poignee.addEventListener('lostpointercapture', fin, { once: true })
+            suivre()
+        })
+        return r
+    }
+    const glisser = (voisin, deplacer) => {
+        const a = voisin.offsetTop
+        deplacer()
+        voisin.animate([{ transform: `translateY(${a - voisin.offsetTop}px)` }, { transform: 'none' }], { duration: 180, easing: 'ease-out' })
+    }
+    zone.append(...liste.map(rangee))
+    f.append(el('div', { class: 'puces' }, el('button', { onclick: () => ranger(TRIS.titre[1]) }, 'Ranger par titre'),
+        liste.some(l => l.serie?.tome != null) ? el('button', { onclick: () => ranger(comparerTome) }, 'Ranger par tome') : null),
+    el('p', { class: 'note', style: 'padding-top:4px' }, 'Fais glisser la poignée à droite pour déplacer un livre.'), zone)
+}
+const poserOrdre = async o => { ordre = o.livres; ordreMaj = o.maj; await enregistrerCollection({ id: '_ordre', ...o }) }
+const monOrdre = () => reordonner('Mon ordre', [...livres].sort(TRIS[P.tri][1]), async ids => {
+    P.tri = 'perso'; reglages.ecrire('marge-biblio', P)
+    await poserOrdre({ livres: ids, maj: Date.now() }); S.bientot(1500); afficher()
+})
+
 /* ---------- barre ---------- */
 const placerLentille = () => {
     const b = $('#onglets [aria-pressed="true"]')
@@ -182,11 +510,13 @@ const placerLentille = () => {
 $('#onglets').addEventListener('click', e => {
     const b = e.target.closest('button')
     if (!b) return
-    P.filtre = b.dataset.filtre
+    P.onglet = b.dataset.onglet
+    ouverte = choisi = null
     reglages.ecrire('marge-biblio', P)
     onglets(); afficher(); scrollTo({ top: 0 })
 })
-const onglets = () => { for (const x of $('#onglets').querySelectorAll('button')) x.setAttribute('aria-pressed', x.dataset.filtre === P.filtre) }
+const onglets = () => { for (const x of $('#onglets').querySelectorAll('button')) x.setAttribute('aria-pressed', x.dataset.onglet === P.onglet) }
+$('#b-parent').addEventListener('click', () => { ouverte = choisi = null; chercher(false); scrollTo({ top: 0 }) })
 const chercher = la => {
     document.body.classList.toggle('cherche', la)
     $('#q').tabIndex = $('#b-fin-recherche').tabIndex = la ? 0 : -1
@@ -195,27 +525,54 @@ const chercher = la => {
 }
 $('#b-loupe').addEventListener('click', () => chercher(true))
 $('#b-fin-recherche').addEventListener('click', () => chercher(false))
-$('#q').addEventListener('input', e => { requete = e.target.value; afficher() })
+$('#q').addEventListener('input', e => { requete = e.target.value; choisi = null; afficher() })
 $('#q').addEventListener('keydown', e => { if (e.key === 'Escape') chercher(false); if (e.key === 'Enter') e.target.blur() })
-$('#b-ajout').addEventListener('click', choisir)
+$('#b-ajout').addEventListener('click', () => ouverte ? remplir(ouverte) : P.onglet === 'collections' ? nommer() : choisir())
 $('#b-tri').addEventListener('click', async () => {
-    const c = feuille('Trier par')
-    for (const [cle, [nom]] of Object.entries(TRIS)) {
-        const b = el('button', { class: 'ligne', onclick: () => { P.tri = cle; reglages.ecrire('marge-biblio', P); fermerFeuille(); afficher() } }, el('span', {}, nom))
+    if (ouverte) return optionsCollection(ouverte)
+    const c = feuille('Trier et filtrer')
+    const g = el('div', { class: 'segments', role: 'group' })
+    for (const [v, nom] of [['tous', 'Tous'], ['nonlus', 'Non lus'], ['finis', 'Terminés']]) g.append(el('button', { 'aria-pressed': P.filtre === v, onclick: () => {
+        P.filtre = v; reglages.ecrire('marge-biblio', P); fermerFeuille(); afficher()
+    } }, nom))
+    c.append(g)
+    for (const cle of ['recent', 'ajout', 'titre', 'auteur', 'perso']) {
+        const b = el('button', { class: 'ligne', onclick: () => {
+            if (cle === 'perso' && !ordre.length) return monOrdre()
+            P.tri = cle; reglages.ecrire('marge-biblio', P); fermerFeuille(); afficher()
+        } }, el('span', {}, TRIS[cle][0]))
         if (P.tri === cle) b.setAttribute('aria-current', 'true')
         c.append(b)
     }
-    const total = livres.reduce((s, l) => s + l.taille, 0) / 1048576
-    c.append(el('p', { class: 'note' }, `${livres.length} livre${livres.length > 1 ? 's' : ''}, ${total < 1024 ? `${Math.round(total)} Mo` : `${(total / 1024).toFixed(1).replace('.', ',')} Go`} sur cet appareil. Garde une copie de tes fichiers : supprimer l’app les efface.`))
+    if (livres.length > 1) c.append(ligne('poignee', 'Changer mon ordre', monOrdre))
+    const total = livres.filter(l => !l.distant).reduce((s, l) => s + l.taille, 0) / 1048576
+    c.append(el('p', { class: 'note' }, `${livres.length} livre${livres.length > 1 ? 's' : ''}, ${total < 1024 ? `${Math.round(total)} Mo` : `${(total / 1024).toFixed(1).replace('.', ',')} Go`} sur cet appareil. Supprimer l’app efface ce qui n’est pas dans un drive : garde une copie de tes fichiers.`))
 })
 addEventListener('scroll', () => document.body.classList.toggle('defile', scrollY > 24), { passive: true })
 addEventListener('resize', placerLentille)
 
 /* ---------- démarrage ---------- */
 onglets()
-try { livres = await tousLesLivres() }
+addEventListener('base-bloquee', () => annoncer('Ferme les autres onglets de Super Book pour terminer la mise à jour.', { duree: 0 }))
+try {
+    livres = await tousLesLivres()
+    const c = await toutesLesCollections()
+    const o = c.find(x => x.id === '_ordre')
+    ordre = o?.livres ?? []; ordreMaj = o?.maj ?? 0
+    collections = c.filter(x => x.id !== '_ordre')
+}
 catch (e) { console.error(e); annoncer('Le stockage est bloqué. Quitte la navigation privée pour garder tes livres.', { duree: 0 }) }
 afficher()
+S.demarrer({ get livres() { return livres }, get collections() { return collections },
+    ordre: o => o ? poserOrdre(o) : { livres: ordre, maj: ordreMaj }, changer: () => { if (!enLecture) afficher(); else S.etat.aRafraichir = true } }, () => enLecture)
+retourConnexion().then(id => {
+    if (id) { if (!lies().some(d => d.id === S.O.vers)) { S.O.vers = id; S.garderOptions() } annoncer(`${DRIVES[id].nom} est lié`); montrerDrives() }
+}).catch(souci).then(() => {
+    etatNuage()
+    if (!lies().length) return
+    if (navigator.onLine && lies().some(d => !pret(d.id))) demanderReconnexion()
+    S.synchroniser().then(S.reprendreEnvois)
+})
 
 if ('serviceWorker' in navigator && isSecureContext) {
     const avait = !!navigator.serviceWorker.controller

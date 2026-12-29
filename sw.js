@@ -1,13 +1,16 @@
 // Hors ligne : toute l'app est mise en cache à la première visite.
 // Après une modification, change VERSION : les appareils proposeront la mise à jour.
-const VERSION = '1.0.0'
+const VERSION = '1.3.0'
 const CACHE = `marge-${VERSION}`
 const FICHIERS = [
     "app.js",
+    "config.js",
+    "drives.js",
     "formats.js",
     "icones/icone-180.png",
     "icones/icone-192.png",
     "icones/icone-512.png",
+    "icones/icone-masque-512.png",
     "index.html",
     "lecteur.js",
     "manifest.webmanifest",
@@ -231,7 +234,9 @@ const FICHIERS = [
     "polices/opendyslexic-latin-400-normal.woff2",
     "polices/opendyslexic-latin-700-normal.woff2",
     "stockage.js",
-    "style.css"
+    "style.css",
+    "synchro.js",
+    "tournage.js"
 ]
 
 self.addEventListener('install', e => e.waitUntil((async () => {
@@ -250,6 +255,8 @@ self.addEventListener('fetch', e => {
     if (e.request.method !== 'GET' || u.origin !== location.origin) return
     e.respondWith((async () => {
         const c = await caches.open(CACHE)
+        // config.js : toujours la version en ligne si possible, pour prendre en compte tes identifiants
+        if (u.pathname.endsWith('/config.js')) try { return await fetch(e.request, { cache: 'no-cache' }) } catch { /* hors ligne */ }
         const r = await c.match(e.request.mode === 'navigate' ? 'index.html' : e.request, { ignoreSearch: true })
         return r ?? fetch(e.request)
     })())

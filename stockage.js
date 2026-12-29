@@ -1,12 +1,16 @@
 // Stockage local (IndexedDB) : tout reste sur l'appareil.
+// La base garde son nom d'origine, « marge » : la renommer ferait perdre les livres déjà ajoutés.
 let base
 const ouvrir = () => base ??= new Promise((ok, ko) => {
-    const r = indexedDB.open('marge', 1)
+    const r = indexedDB.open('marge', 2)
     r.onupgradeneeded = () => {
-        r.result.createObjectStore('livres', { keyPath: 'id' })
-        r.result.createObjectStore('fichiers')
+        const db = r.result, a = db.objectStoreNames
+        if (!a.contains('livres')) db.createObjectStore('livres', { keyPath: 'id' })
+        if (!a.contains('fichiers')) db.createObjectStore('fichiers')
+        if (!a.contains('collections')) db.createObjectStore('collections', { keyPath: 'id' })
     }
-    r.onsuccess = () => ok(r.result)
+    r.onsuccess = () => { r.result.onversionchange = () => { r.result.close(); base = null }; ok(r.result) }
+    r.onblocked = () => dispatchEvent(new Event('base-bloquee'))
     r.onerror = () => { base = null; ko(r.error) }
 })
 const action = async (magasins, mode, f) => {
@@ -23,8 +27,16 @@ export const lireFichier = id => action(['fichiers'], 'readonly', f => f.get(id)
 export const enregistrer = livre => action(['livres'], 'readwrite', l => l.put(livre))
 export const ajouter = (livre, blob) =>
     action(['livres', 'fichiers'], 'readwrite', (l, f) => { f.put(blob, livre.id); return l.put(livre) })
+// remplace ou retire (null) le fichier d'un livre
+export const garderFichier = (livre, blob) =>
+    action(['livres', 'fichiers'], 'readwrite', (l, f) => { blob ? f.put(blob, livre.id) : f.delete(livre.id); return l.put(livre) })
 export const supprimer = id =>
     action(['livres', 'fichiers'], 'readwrite', (l, f) => { f.delete(id); return l.delete(id) })
+
+// collections : { id, nom, livres: [ids dans l'ordre] } ; l'ordre de toute la bibliothèque porte l'id « _ordre »
+export const toutesLesCollections = () => action(['collections'], 'readonly', c => c.getAll())
+export const enregistrerCollection = x => action(['collections'], 'readwrite', c => c.put(x))
+export const supprimerCollection = id => action(['collections'], 'readwrite', c => c.delete(id))
 
 export const reglages = {
     lire(cle, defaut) {
