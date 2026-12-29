@@ -1,6 +1,6 @@
 // Hors ligne : toute l'app est mise en cache à la première visite.
 // Après une modification, change VERSION : les appareils proposeront la mise à jour.
-const VERSION = '1.3.3'
+const VERSION = '1.3.4'
 const CACHE = `marge-${VERSION}`
 const FICHIERS = [
     "app.js",
@@ -243,8 +243,13 @@ const FICHIERS = [
 self.addEventListener('install', e => e.waitUntil((async () => {
     const c = await caches.open(CACHE)
     // par petits lots, pour ne pas saturer une connexion mobile
-    for (let i = 0; i < FICHIERS.length; i += 12)
-        await c.addAll(FICHIERS.slice(i, i + 12).map(u => new Request(u, { cache: 'reload' })))
+    // « ?v= » : évite qu'un cache intermédiaire mélange des fichiers de deux versions
+    const garder = async u => {
+        const r = await fetch(`${u}?v=${VERSION}`, { cache: 'reload' })
+        if (!r.ok) throw new Error(`${u} : ${r.status}`)
+        await c.put(u, r)
+    }
+    for (let i = 0; i < FICHIERS.length; i += 12) await Promise.all(FICHIERS.slice(i, i + 12).map(garder))
 })()))
 self.addEventListener('activate', e => e.waitUntil((async () => {
     for (const k of await caches.keys()) if (k.startsWith('marge-') && k !== CACHE) await caches.delete(k)

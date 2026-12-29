@@ -174,14 +174,14 @@ const enHaut = (liste = null) => {
     if (R.hidden) return
     const t = S.etat.transferts.get(l.id), entame = l.ouvert && !l.fini
     const verbe = l.fini ? 'Relire' : entame ? 'Reprendre' : 'Commencer'
-    const infos = entame ? [pages(l), reste(l.reste)].filter(Boolean).slice(0, 2).join(' · ')
-        : l.fini ? (l.pages ? nb(l.pages, 'page') : '') : [l.nom.split('.').pop().toUpperCase(), poids(l.taille)].join(' · ')
+    const infos = entame ? [pages(l), reste(l.reste)].filter(Boolean)
+        : l.fini ? (l.pages ? [nb(l.pages, 'page')] : []) : [[l.nom.split('.').pop().toUpperCase(), poids(l.taille)].join(' · ')]
     const lieu = t ? (t.sens === 'envoi' ? `Envoi vers ton drive, ${Math.round(t.part * 100)} %` : 'Téléchargement…')
-        : l.distant ? `Dans ${DRIVES[l.drive.d].nom}, à télécharger` : ''
+        : l.distant ? `Dans ${DRIVES[l.drive.d].nom}` : ''
     R.replaceChildren(el('div', { class: 'verre carte' }, couverture(l),
         el('div', { class: 'infos' }, el('small', {}, l.fini ? 'Terminé' : entame ? 'En cours' : 'Pas encore commencé'), el('strong', {}, l.titre), l.auteur ? el('small', {}, l.auteur) : null,
             entame ? el('span', { class: 'jauge' }, el('i', { style: `width:${l.progression * 100}%` })) : null,
-            infos ? el('small', { class: 'libre' }, infos) : null, lieu ? el('small', {}, lieu) : null,
+            ...infos.map(x => el('small', {}, x)), lieu ? el('small', {}, lieu) : null,
             el('button', { class: 'plein', disabled: t?.sens === 'reception', onclick: () => lire(l) }, l.distant && !t ? icone('recevoir') : null,
                 t?.sens === 'reception' ? `${Math.round(t.part * 100)} %` : verbe))))
 }
