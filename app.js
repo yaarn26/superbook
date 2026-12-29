@@ -138,7 +138,7 @@ const afficher = () => {
         : ouverte ? [invite('Cette collection est vide', 'Choisis des livres dans ta bibliothèque ou importe-en de nouveaux.', 'Ajouter des livres', () => remplir(ouverte))]
         : enColl ? [invite('Regroupe tes séries', 'Crée une collection, ajoute tes livres et range-les dans l’ordre de lecture.', 'Créer une collection', () => nommer())]
         : livres.length ? [el('p', {}, P.onglet === 'cours' ? 'Aucune lecture en cours.' : P.filtre === 'finis' ? 'Aucun livre terminé pour l’instant.' : 'Tu as déjà ouvert tous tes livres.')]
-        : [invite('Ajoute ton premier livre', 'EPUB, AZW3, MOBI, PDF, CBZ, CBR, FB2 ou TXT. Tes fichiers restent sur cet appareil.', 'Choisir des fichiers', () => choisir())]))
+        : [invite('Ajoute ton premier livre', 'EPUB, AZW3, MOBI, PDF, CBZ, CBR, FB2 ou TXT. Tes fichiers restent sur cet appareil.', 'Choisir des fichiers', () => choisir()), el('a', { class: 'lien', href: 'confidentialite.html', target: '_blank', rel: 'noopener' }, 'Confidentialité')]))
     placerLentille()
 }
 // la bulle du haut : livre choisi, sinon lecture en cours, sinon prochain tome de la collection
@@ -315,7 +315,7 @@ const remplirDrives = () => {
             : el('button', { class: 'puce', onclick: async () => { delier(d.id); await S.quitter(d.id); remplirDrives(); etatNuage(); annoncer(`${d.nom} est délié. Les livres téléchargés restent ici.`) } }, 'Délier')
         f.append(el('div', { class: 'ligne' }, icone('nuage'), el('span', {}, d.nom, el('small', {}, statut)), b))
     }
-    if (!L.length) return
+    if (!L.length) return void f.append(el('a', { class: 'lien', href: 'confidentialite.html', target: '_blank', rel: 'noopener' }, 'Confidentialité'))
     if (L.length > 1) {
         const g = el('div', { class: 'segments', role: 'group' })
         for (const d of L) g.append(el('button', { 'aria-pressed': S.destination() === d.id, onclick: () => { S.O.vers = d.id; S.garderOptions(); remplirDrives() } }, d.nom))
@@ -332,6 +332,7 @@ const remplirDrives = () => {
     if (loin.length) f.append(ligne('recevoir', `Tout télécharger ici (${nb(loin.length, 'livre')}, ${poids(loin.reduce((s, l) => s + l.taille, 0))})`, () => { fermerFeuille(); recevoir(loin) }))
     f.append(ligne('sync', S.etat.actif ? 'Synchronisation…' : 'Synchroniser maintenant', () => { S.synchroniser(); S.reprendreEnvois() }))
     if (S.O.derniere) f.append(el('p', { class: 'note' }, `Dernière synchronisation : ${new Date(S.O.derniere).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}`))
+    f.append(el('a', { class: 'lien', href: 'confidentialite.html', target: '_blank', rel: 'noopener' }, 'Confidentialité'))
 }
 const etatNuage = () => {
     const b = $('#b-nuage'), L = lies()

@@ -239,3 +239,5 @@ input[type=range][dir=rtl]::-webkit-slider-runnable-track { background-position:
 @media (min-width: 800px) { #grille { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 34px 28px; } h1 { font-size: 40px; } }
 @media (hover: hover) { .livre > button:first-child:hover .couv { translate: 0 -3px; } .couv { transition: translate .3s; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+
+.lien { display: inline-block; padding: 14px 0; font-size: 14px; color: var(--encre2); text-underline-offset: 3px; }

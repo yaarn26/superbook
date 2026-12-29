@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Règles de confidentialité – Super Book</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Comment Super Book utilise tes données : tes livres restent sur ton appareil et dans ton propre drive.">
+<link rel="icon" href="icones/icone-192.png">
+<style>
+:root { color-scheme: light dark; --f: #f4f5f7; --e: #14161a; --e2: #4b5058; --l: #0b63b8; }
+@media (prefers-color-scheme: dark) { :root { --f: #0e1013; --e: #f3f4f6; --e2: #b3b8c0; --l: #7cc0ff; } }
+body { margin: 0; background: var(--f); color: var(--e); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 680px; margin: 0 auto; padding: max(40px, env(safe-area-inset-top)) 22px 80px; }
+img { width: 72px; height: 72px; border-radius: 17px; display: block; }
+h1 { font-size: 32px; line-height: 1.15; letter-spacing: -.02em; margin: 22px 0 6px; }
+h2 { font-size: 20px; margin: 36px 0 6px; }
+p, ul { margin: 0 0 12px; } ul { padding-left: 22px; } li { margin-bottom: 6px; }
+.date { color: var(--e2); } a { color: var(--l); text-underline-offset: 3px; }
+</style>
+</head>
+<body>
+<main>
+<img src="icones/icone-180.png" alt="">
+<h1>Règles de confidentialité</h1>
+<p class="date">Super Book, 29 décembre 2026</p>
+<p>Super Book est une liseuse web gratuite. Tes livres restent sur ton appareil et, si tu le choisis, dans ton propre drive. L'éditeur de Super Book n'y a pas accès, et l'app ne contient ni publicité ni outil de mesure d'audience.</p>
+
+<h2>Ce qui est enregistré sur ton appareil</h2>
+<p>Tes livres, leurs couvertures, ta position de lecture, tes signets, tes collections et tes réglages sont conservés dans le stockage de ton navigateur. Supprimer l'app ou les données du site les efface.</p>
+
+<h2>Google Drive et Dropbox</h2>
+<p>Lier un drive est facultatif. Si tu le fais :</p>
+<ul>
+<li>Super Book crée un dossier dans ton drive pour y copier tes livres, leurs couvertures et un fichier qui contient ta progression, tes signets et tes collections.</li>
+<li>Avec Google Drive, l'autorisation demandée (<code>drive.file</code>) donne accès uniquement aux fichiers créés par Super Book. L'app ne voit pas le reste de ton Drive. Avec Dropbox, l'accès est limité au dossier de l'app.</li>
+<li>L'adresse mail de ton compte Google est lue pour t'indiquer quel compte est lié. Elle reste sur ton appareil.</li>
+<li>Tes fichiers circulent directement entre ton appareil et ton drive.</li>
+</ul>
+
+<h2>Le service de connexion à Google</h2>
+<p>Pour éviter de te reconnecter toutes les heures, l'app utilise un petit service hébergé par Cloudflare. Il échange avec Google les autorisations d'accès, puis les renvoie à ton appareil, où l'autorisation longue durée est conservée sous forme chiffrée. Ce service n'enregistre pas ces autorisations et ne reçoit ni tes livres ni ta progression.</p>
+
+<h2>Utilisation et partage des données</h2>
+<p>Les données de ton compte Google servent uniquement à enregistrer et synchroniser ta bibliothèque. Elles ne sont ni vendues, ni partagées, ni utilisées pour de la publicité ou pour entraîner des modèles d'intelligence artificielle.</p>
+<p>L'utilisation par Super Book des informations reçues des API Google respecte le <a href="https://developers.google.com/terms/api-services-user-data-policy">Règlement sur les données utilisateur des services d'API Google</a>, y compris les exigences d'utilisation limitée.</p>
+<p>Le site est hébergé par GitHub Pages et le service de connexion par Cloudflare. Comme tout hébergeur, ils peuvent traiter des données techniques, comme ton adresse IP, selon leurs propres règles.</p>
+
+<h2>Retirer l'accès et supprimer tes données</h2>
+<ul>
+<li>Dans l'app : touche le nuage, puis « Délier ».</li>
+<li>Dans ton compte Google : <a href="https://myaccount.google.com/connections">gère les applications connectées</a>.</li>
+<li>Les fichiers copiés dans ton drive t'appartiennent : supprime le dossier Super Book quand tu veux.</li>
+</ul>
+
+<h2>Contact</h2>
+<p>Une question ? Écris-la sur la <a href="https://github.com/yaarn26/superbook/issues">page GitHub du projet</a>. Cette page est publique : n'y mets pas d'information personnelle.</p>
+<p><a href="./">Ouvrir Super Book</a></p>
+</main>
+</body>
+</html>

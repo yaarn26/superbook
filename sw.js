@@ -1,9 +1,10 @@
 // Hors ligne : toute l'app est mise en cache à la première visite.
 // Après une modification, change VERSION : les appareils proposeront la mise à jour.
-const VERSION = '1.3.0'
+const VERSION = '1.3.1'
 const CACHE = `marge-${VERSION}`
 const FICHIERS = [
     "app.js",
+    "confidentialite.html",
     "config.js",
     "drives.js",
     "formats.js",
@@ -257,7 +258,7 @@ self.addEventListener('fetch', e => {
         const c = await caches.open(CACHE)
         // config.js : toujours la version en ligne si possible, pour prendre en compte tes identifiants
         if (u.pathname.endsWith('/config.js')) try { return await fetch(e.request, { cache: 'no-cache' }) } catch { /* hors ligne */ }
-        const r = await c.match(e.request.mode === 'navigate' ? 'index.html' : e.request, { ignoreSearch: true })
+        const r = await c.match(e.request.mode === 'navigate' && !u.pathname.endsWith('/confidentialite.html') ? 'index.html' : e.request, { ignoreSearch: true })
         return r ?? fetch(e.request)
     })())
 })
