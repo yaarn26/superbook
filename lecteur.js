@@ -169,7 +169,9 @@ export const ouvrir = async (f, auRetour) => {
         o.boite.inert = false
         const fixe = vue.isFixedLayout
         racine.classList.toggle('images', fixe)
-        $('#l-chercher').hidden = fixe
+        // les mangas et BD n'ont pas de texte ; les PDF ont leur propre recherche
+        $('#l-chercher').hidden = !livre.texte && !livre.sections.some(s => s.createDocument)
+        textes = []
         $('#l-curseur').dir = livre.dir === 'rtl' ? 'rtl' : 'ltr'
         await appliquer()
         await vue.init({ lastLocation: f.position, showTextStart: false })
@@ -257,6 +259,8 @@ const pied = o => {
 }
 const surPosition = d => {
     if (!fiche) return
+    // en quittant la page du résultat, on retire le surlignage
+    if (marqueA && performance.now() - marqueA > 800 && position?.section?.current !== d.section?.current) demarquer()
     position = d
     const { n, total, exact } = numero(d, vue.renderer)
     const fin = d.fraction > (R.flux === 'scrolled' && !vue.isFixedLayout ? .985 : .995)
@@ -638,7 +642,7 @@ $('#l-signet').addEventListener('click', () => {
 })
 
 /* ---------- feuilles ---------- */
-const aller = cible => { fermerFeuille(); outils(false); dezoomer(); vue.goTo(cible) }
+const aller = (cible, avant) => { fermerFeuille(); outils(false); dezoomer(); avant?.(); vue.goTo(cible) }
 
 const montrerSommaire = (onglet = 'chapitres') => {
     const corps = feuille('Sommaire', { ton: theme().ton })
@@ -671,7 +675,21 @@ const montrerSommaire = (onglet = 'chapitres') => {
 }
 $('#l-sommaire').addEventListener('click', () => montrerSommaire())
 
-let rechercheEnCours = 0
+let rechercheEnCours = 0, textes = [], marqueA = 0
+const demarquer = () => { marqueA = 0; for (const f of [act, aut]) f?.livre.marquer?.(-1) }
+async function* chercherPDF(query) {
+    const { indexer, trouver } = await import('./recherche-pdf.js')
+    const l = livre
+    let lisible = false
+    for (let i = 0; i < l.sections.length; i++) {
+        textes[i] ??= indexer(await l.texte(i).catch(e => { console.warn(e); return [] }))
+        lisible ||= /\S/.test(textes[i].clair)
+        const trouves = trouver(textes[i], query)
+        yield { avance: i + 1, label: `Page ${i + 1}`, subitems: trouves.map(x => ({ excerpt: x,
+            ouvrir: () => { aller(i, () => { demarquer(); marqueA = performance.now(); livre.marquer(i, trouves.map(y => ({ parts: y.parts, choisie: y === x }))) }) } })) }
+    }
+    if (!lisible) yield 'sans-texte'
+}
 $('#l-chercher').addEventListener('click', () => {
     const corps = feuille('Chercher dans le livre', { ton: theme().ton, fermeture: () => { rechercheEnCours++; vue?.clearSearch() } })
     const champ = el('input', { class: 'champ', type: 'search', placeholder: 'Mot ou phrase', enterkeyhint: 'search', 'aria-label': 'Mot ou phrase' })
@@ -680,19 +698,23 @@ $('#l-chercher').addEventListener('click', () => {
         const query = champ.value.trim(), moi = ++rechercheEnCours
         liste.replaceChildren(); etat.textContent = ''
         if (query.length < 2) return
-        let n = 0
+        demarquer()
+        let n = 0, muet = false
         etat.textContent = 'Recherche…'
-        for await (const r of vue.search({ query, defaultLocale: 'fr' })) {
+        for await (const r of livre.texte ? chercherPDF(query) : vue.search({ query, defaultLocale: 'fr' })) {
             if (moi !== rechercheEnCours) return
             if (r === 'done') break
-            for (const { cfi, excerpt: x } of r.subitems ?? []) {
+            if (r === 'sans-texte') { muet = true; break }
+            if (r.avance) etat.textContent = `Recherche… page ${r.avance} sur ${livre.sections.length}${n ? `, ${n} résultat${n > 1 ? 's' : ''}` : ''}`
+            for (const { cfi, excerpt: x, ouvrir } of r.subitems ?? []) {
                 if (++n > 200) break
-                liste.append(el('button', { class: 'ligne', onclick: () => aller(cfi) },
+                liste.append(el('button', { class: 'ligne', onclick: ouvrir ?? (() => aller(cfi)) },
                     el('span', {}, x.pre, el('mark', {}, x.match), x.post, el('small', {}, r.label?.trim() ?? ''))))
             }
             if (n > 200) break
         }
-        etat.textContent = n > 200 ? 'Les 200 premiers résultats sont affichés. Précise ta recherche.'
+        etat.textContent = muet ? 'Ce PDF est fait d’images de pages (un scan, par exemple) : il ne contient pas de texte à chercher.'
+            : n > 200 ? 'Les 200 premiers résultats sont affichés. Précise ta recherche.'
             : n ? `${n} résultat${n > 1 ? 's' : ''}` : 'Aucun résultat dans ce livre.'
     }
     let t

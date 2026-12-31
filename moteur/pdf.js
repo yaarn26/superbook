@@ -11,7 +11,34 @@ const textLayerBuilderCSS = await fetchText(pdfjsPath('text_layer_builder.css'))
 // https://raw.githubusercontent.com/mozilla/pdf.js/refs/tags/v5.5.207/web/annotation_layer_builder.css
 const annotationLayerBuilderCSS = await fetchText(pdfjsPath('annotation_layer_builder.css'))
 
-const render = async (page, doc, zoom) => {
+// [Marge] surlignage des résultats de recherche sur la couche de texte
+const surligner = (doc, couche, marques) => {
+    doc.querySelector('#marques')?.remove()
+    if (!marques?.length || !couche) return
+    const zone = doc.querySelector('.textLayer'), z = zone.getBoundingClientRect()
+    if (!z.width) return
+    const calque = doc.createElement('div')
+    calque.id = 'marques'
+    calque.style.cssText = `position:absolute;left:0;top:0;width:${zone.offsetWidth}px;height:${zone.offsetHeight}px;pointer-events:none;mix-blend-mode:multiply`
+    for (const { parts, choisie } of marques) for (const { f, de, fin } of parts) {
+        const n = couche.textDivs[f]?.firstChild
+        if (!n) continue
+        const r = doc.createRange()
+        r.setStart(n, Math.min(de, n.length)); r.setEnd(n, Math.min(fin, n.length))
+        for (const q of r.getClientRects()) {
+            const m = doc.createElement('div')
+            m.style.cssText = `position:absolute;border-radius:3px;background:${choisie ? '#ff9a7d' : '#ffe08a'};left:${(q.left - z.left) / z.width * 100}%;top:${(q.top - z.top) / z.height * 100}%;width:${q.width / z.width * 100}%;height:${q.height / z.height * 100}%`
+            calque.append(m)
+        }
+    }
+    zone.before(calque)
+}
+
+const render = async (page, doc, zoom, suivi) => {
+    // [Marge] deux rendus rapprochés (zoom) : seul le dernier compte
+    const tour = suivi.tour = (suivi.tour ?? 0) + 1
+    suivi.couche?.cancel()
+    suivi.couche = null
     // [Marge] iOS refuse les canvas de plus de ~16 millions de pixels
     const base = page.getViewport({ scale: zoom })
     const ratio = Math.min(devicePixelRatio, Math.sqrt(12e6 / (base.width * base.height)))
@@ -28,14 +55,22 @@ const render = async (page, doc, zoom) => {
     canvas.width = viewport.width
     const canvasContext = canvas.getContext('2d')
     await page.render({ canvasContext, viewport }).promise
+    if (tour !== suivi.tour) return
     doc.querySelector('#canvas').replaceChildren(doc.adoptNode(canvas))
 
     const container = doc.querySelector('.textLayer')
+    container.replaceChildren()
     const textLayer = new pdfjsLib.TextLayer({
         textContentSource: await page.streamTextContent(),
         container, viewport,
     })
-    await textLayer.render()
+    if (tour !== suivi.tour) return
+    suivi.couche = textLayer
+    try { await textLayer.render() }
+    catch (e) { if (tour !== suivi.tour) return; throw e }
+    if (tour !== suivi.tour) return
+    suivi.doc = doc
+    surligner(doc, textLayer, suivi.marques)
 
     // hide "offscreen" canvases appended to docuemnt when rendering text layer
     // https://github.com/mozilla/pdf.js/blob/642b9a5ae67ef642b9a8808fd9efd447e8c350e2/web/pdf_viewer.css#L51-L58
@@ -59,6 +94,7 @@ const render = async (page, doc, zoom) => {
     container.onpointerup = () => container.classList.remove('selecting')
 
     const div = doc.querySelector('.annotationLayer')
+    div.replaceChildren()
     const linkService = {
         goToDestination: () => {},
         getDestinationHash: dest => JSON.stringify(dest),
@@ -68,7 +104,7 @@ const render = async (page, doc, zoom) => {
         .render({ annotations: await page.getAnnotations() })
 }
 
-const renderPage = async (page, getImageBlob) => {
+const renderPage = async (page, getImageBlob, suivi) => {
     const viewport = page.getViewport({ scale: 1 })
     if (getImageBlob) {
         const canvas = document.createElement('canvas')
@@ -104,7 +140,7 @@ const renderPage = async (page, getImageBlob) => {
         <div class="textLayer"></div>
         <div class="annotationLayer"></div>
     `], { type: 'text/html' }))
-    const onZoom = ({ doc, scale }) => render(page, doc, scale)
+    const onZoom = ({ doc, scale }) => render(page, doc, scale, suivi)
     return { src, onZoom }
 }
 
@@ -151,12 +187,21 @@ export const makePDF = async file => {
     book.toc = outline?.map(makeTOCItem) ?? []
 
     const cache = new Map()
+    const suivis = Array.from({ length: pdf.numPages }, () => ({}))
+    // [Marge] fragments de texte d'une page, et surlignage d'une page (une seule à la fois)
+    book.texte = async i => (await (await pdf.getPage(i + 1)).getTextContent()).items
+    book.marquer = (i, marques) => suivis.forEach((s, j) => {
+        const m = j === i ? marques : null
+        if (!m && !s.marques) return
+        s.marques = m
+        if (s.couche && s.doc?.defaultView) surligner(s.doc, s.couche, m)
+    })
     book.sections = Array.from({ length: pdf.numPages }).map((_, i) => ({
         id: i,
         load: async () => {
             const cached = cache.get(i)
             if (cached) return cached
-            const url = await renderPage(await pdf.getPage(i + 1))
+            const url = await renderPage(await pdf.getPage(i + 1), false, suivis[i])
             cache.set(i, url)
             return url
         },

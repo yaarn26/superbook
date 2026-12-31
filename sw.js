@@ -1,6 +1,6 @@
 // Hors ligne : toute l'app est mise en cache à la première visite.
 // Après une modification, change VERSION : les appareils proposeront la mise à jour.
-const VERSION = '1.3.4'
+const VERSION = '1.4.0'
 const CACHE = `marge-${VERSION}`
 const FICHIERS = [
     "app.js",
@@ -234,6 +234,7 @@ const FICHIERS = [
     "polices/opendyslexic-latin-400-italic.woff2",
     "polices/opendyslexic-latin-400-normal.woff2",
     "polices/opendyslexic-latin-700-normal.woff2",
+    "recherche-pdf.js",
     "stockage.js",
     "style.css",
     "synchro.js",
