@@ -3,8 +3,9 @@ import './moteur/view.js'
 import { ouvrirLivre } from './formats.js'
 import { lireFichier, enregistrer, reglages } from './stockage.js'
 import { bientot } from './synchro.js'
+import { installer } from './notes.js'
 import { plier, effacer } from './tournage.js'
-import { $, el, feuille, fermerFeuille, annoncer } from './outils.js'
+import { $, el, icone, feuille, fermerFeuille, annoncer } from './outils.js'
 
 const THEMES = {
     blanc: { nom: 'Blanc', b: '#fdfdfb', f: '#1b1c1f', ton: 'clair' },
@@ -123,6 +124,7 @@ const creerFeuillet = async mesure => {
     const o = { boite, vue: v, livre: l, chap, num, pret: null }
     boite.inert = true
     $('#page').append(boite)
+    if (!mesure) N.brancher(o)
     v.addEventListener('load', ({ detail: { doc } }) => {
         if (!v.isFixedLayout) marquer(doc)
         if (!mesure) gestes(doc, doc)
@@ -201,6 +203,7 @@ export const fermer = async () => {
     fermerFeuille()
     if (fiche) await enregistrer(fiche).catch(console.error)
     clearTimeout(prevu); clearTimeout(aMesurer)
+    N.cacher()
     tour = null; enAttente = 0
     effacer(calque)
     jeter(act); jeter(aut)
@@ -251,6 +254,12 @@ const pageA = f => { // page correspondant à une fraction du livre
     const dans = (f - b[i]) / ((b[i + 1] ?? 1) - b[i] || 1)
     return c.slice(0, i).reduce((x, y) => x + y, 0) + Math.min(c[i] || 1, Math.floor(Math.max(0, dans) * (c[i] || 1)) + 1)
 }
+// page d'un signet ou d'une note : retrouvée en proportion quand la taille du texte ou l'écran change
+const pageDe = x => {
+    if (!x.p || vue.isFixedLayout) return x.p?.[0] ?? pageA(x.f)
+    const total = compte().c.reduce((a, b) => a + b, 0)
+    return Math.max(1, Math.min(total, Math.ceil((x.p[0] - .5) / x.p[1] * total)))
+}
 const pied = o => {
     if (!o?.pos || !act) return
     const { n, total, exact } = numero(o.pos, o.vue.renderer)
@@ -277,8 +286,7 @@ const surPosition = d => {
     $('#l-chap').textContent = d.tocItem?.label?.trim() || (vue.isFixedLayout ? '' : `Encore ${duree(d.time?.total ?? 0)}`)
     $('#l-pos').textContent = `Page ${n} sur ${exact ? '' : '≈ '}${total}`
     if (!glisse) reglerCurseur(d.fraction ?? 0)
-    $('#l-signet').setAttribute('aria-pressed', !!signetIci())
-    $('#l-signet').setAttribute('aria-label', signetIci() ? 'Retirer le signet' : 'Ajouter un signet')
+    montrerSignet()
     prevoir()
 }
 const pause = ms => new Promise(ok => setTimeout(ok, ms))
@@ -556,7 +564,7 @@ const gestes = (zone, doc) => {
             d.avance = (t.screenX - d.x0) * d.sens * d.tour.dir
             return
         }
-        if (!vue.isFixedLayout) return
+        if (!vue.isFixedLayout || (!d.pince && (d.sel || choisi()))) return
         if (e.cancelable) e.preventDefault()
         const r = vue.renderer
         if (d.pince && e.touches.length === 2) {
@@ -589,6 +597,7 @@ const gestes = (zone, doc) => {
         }
         d = null
         const t = e.changedTouches[0], dx = t.screenX - g.x, dy = t.screenY - g.y
+        if (g.sel || choisi()) return
         if (vue.isFixedLayout) {
             vue.renderer.style.transform = ''
             if (!zoome && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) { ignorerClic = Date.now(); return tourner(dx > 0 ? -1 : 1) }
@@ -597,12 +606,22 @@ const gestes = (zone, doc) => {
         if (Date.now() - g.t > 450 || g.sel || choisi()) return
         if (e.target.closest?.('a[href]')) return
         ignorerClic = Date.now()
+        const n = interne && N.sous(doc, t.clientX, t.clientY)
+        if (n) {
+            // sans ça, le clic simulé après le toucher tomberait sur la fiche qui vient de s'ouvrir
+            if (e.cancelable) e.preventDefault()
+            return N.ouvrirNote(n)
+        }
         toucher(...ici(t.clientX, t.clientY))
     }
     zone.addEventListener('touchend', fin)
     zone.addEventListener('touchcancel', e => { if (d?.tour) return fin(e); d = null; if (vue) vue.renderer.style.transform = '' })
+    let avait = false
+    zone.addEventListener('mousedown', () => { avait = choisi() })
     zone.addEventListener('click', e => {
-        if (Date.now() - ignorerClic < 600 || choisi() || e.target.closest?.('a[href]')) return
+        if (Date.now() - ignorerClic < 600 || avait || choisi() || e.target.closest?.('a[href]')) return
+        const n = interne && N.sous(doc, e.clientX, e.clientY)
+        if (n) return N.ouvrirNote(n)
         toucher(...ici(e.clientX, e.clientY))
     })
     zone.addEventListener('wheel', e => {
@@ -619,26 +638,45 @@ const molette = e => {
     avancer(v > 0 ? 1 : -1)
 }
 const clavier = e => {
-    if (!vue || $('#feuille').open || e.target.localName === 'input') return
+    if (!vue || $('#feuille').open || /^(input|textarea)$/.test(e.target.localName)) return
     const f = { ArrowLeft: () => tourner(-1), ArrowRight: () => tourner(1), PageUp: () => avancer(-1), PageDown: () => avancer(1),
         ' ': () => avancer(e.shiftKey ? -1 : 1), Escape: () => zoome ? dezoomer() : fermer() }[e.key]
     if (f) { e.preventDefault(); f() }
 }
 addEventListener('keydown', clavier)
 /* ---------- signets ---------- */
-const signetIci = () => fiche?.signets.find(s => s.cfi === position?.cfi)
+// un signet reste visible sur sa page même si la taille du texte ou l'écran a changé
+const surCettePage = s => {
+    try {
+        if (s.cfi === position.cfi) return true
+        const { index, anchor } = vue.resolveNavigation(s.cfi)
+        if (index !== position.section?.current) return false
+        if (vue.isFixedLayout) return true
+        const doc = position.range?.startContainer.ownerDocument
+        const r = doc && anchor(doc)
+        if (!r?.startContainer) return false
+        return position.range.compareBoundaryPoints(Range.START_TO_START, r) <= 0 && position.range.compareBoundaryPoints(Range.START_TO_END, r) > 0
+    } catch { return false }
+}
+const signetIci = () => position && fiche?.signets.find(surCettePage)
+const montrerSignet = () => {
+    const s = !!signetIci()
+    $('#l-signet').setAttribute('aria-pressed', s)
+    $('#l-signet').setAttribute('aria-label', s ? 'Retirer le signet' : 'Ajouter un signet')
+}
+const garderSignets = () => { fiche.majSignets = Date.now(); enregistrer(fiche).catch(console.error); bientot(); montrerSignet() }
 $('#l-signet').addEventListener('click', () => {
     if (!position) return
     const s = signetIci()
     if (s) fiche.signets = fiche.signets.filter(x => x !== s)
     else {
         const extrait = vue.isFixedLayout ? `Page ${position.section.current + 1}` : (position.range?.toString().replace(/\s+/g, ' ').trim().slice(0, 90) ?? '')
-        fiche.signets.push({ cfi: position.cfi, f: position.fraction ?? 0, chap: position.tocItem?.label?.trim() ?? '', extrait })
+        const nouveau = { cfi: position.cfi, f: position.fraction ?? 0, p: [fiche.page, fiche.pages], chap: position.tocItem?.label?.trim() ?? '', extrait }
+        fiche.signets.push(nouveau)
         fiche.signets.sort((a, b) => a.f - b.f)
+        annoncer('Signet ajouté', { duree: 3500, libelle: 'Ajouter une note', action: () => { if (fiche?.signets.includes(nouveau)) N.noterSignet(nouveau) } })
     }
-    fiche.majSignets = Date.now()
-    enregistrer(fiche); bientot()
-    $('#l-signet').setAttribute('aria-pressed', !s)
+    garderSignets()
 })
 
 /* ---------- feuilles ---------- */
@@ -647,14 +685,16 @@ const aller = (cible, avant) => { fermerFeuille(); outils(false); dezoomer(); av
 const montrerSommaire = (onglet = 'chapitres') => {
     const corps = feuille('Sommaire', { ton: theme().ton })
     const contenu = el('div')
-    const choix = segments([['chapitres', 'Chapitres'], ['signets', 'Signets']], onglet, remplir)
+    const choix = segments([['chapitres', 'Chapitres'], ['signets', 'Signets'], ['notes', 'Notes']], onglet, remplir)
     corps.append(choix, contenu)
     function remplir(v) {
         contenu.replaceChildren()
+        if (v === 'notes') return N.remplir(contenu)
         if (v === 'signets') {
             if (!fiche.signets.length) contenu.append(el('p', { class: 'note' }, 'Aucun signet. Touche le ruban en haut à droite pendant la lecture pour en poser un.'))
-            for (const s of fiche.signets) contenu.append(el('button', { class: 'ligne', onclick: () => aller(s.cfi) },
-                el('span', {}, s.extrait || s.chap || 'Signet', el('small', {}, [s.extrait && s.chap, `Page ${pageA(s.f)}`].filter(Boolean).join(' · ')))))
+            for (const s of fiche.signets) contenu.append(el('div', { class: 'ligne' }, el('button', { class: 'corps-note signet', onclick: () => aller(s.cfi) },
+                el('q', {}, s.extrait || s.chap || 'Signet'), s.note ? el('b', {}, s.note) : null, el('small', {}, [s.extrait && s.chap, `Page ${pageDe(s)}`].filter((x, i, t) => x && t.indexOf(x) === i).join(' · '))),
+            el('button', { class: 'plume', 'aria-label': 'Modifier le signet', onclick: () => N.noterSignet(s) }, icone('crayon'))))
             return
         }
         if (!livre.toc?.length) {
@@ -800,5 +840,10 @@ $('#l-reglages').addEventListener('click', () => {
         bascule('Deux colonnes', 'Quand l’écran est large', R.colonnes, v => { R.colonnes = v; appliquer() }))
 })
 $('#l-retour').addEventListener('click', () => fermer())
+const N = installer({
+    get act() { return act }, get aut() { return aut }, get vue() { return vue }, get livre() { return livre }, get fiche() { return fiche },
+    get position() { return position }, get ton() { return theme().ton }, R, aller: c => aller(c), pageDe: x => pageDe(x), outils: x => outils(x), garderSignets,
+    garder: () => { enregistrer(fiche).catch(console.error); bientot() }, garderReglages: () => reglages.ecrire('marge-affichage', R),
+})
 // marges, et touchers reçus pendant qu'une page tourne
 gestes($('#page'), document)

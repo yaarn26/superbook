@@ -59,7 +59,7 @@ La connexion Dropbox se renouvelle toute seule.
 
 ### Ce qui est synchronisé
 
-Les livres lus (ou envoyés à la main), la position, les signets, le titre, les collections et ton ordre. Les réglages d'affichage restent propres à chaque appareil. Les pages ne sont pas comptées pareil d'un écran à l'autre, mais tu reprends au même passage.
+Les livres lus (ou envoyés à la main), la position, les signets, les surlignages, les notes, le titre, les collections et ton ordre. Les réglages d'affichage restent propres à chaque appareil. Les pages ne sont pas comptées pareil d'un écran à l'autre, mais tu reprends au même passage.
 
 ## Tester sur ordinateur
 
@@ -81,6 +81,7 @@ Un double-clic sur `index.html` ne suffit pas : il faut une adresse `http://loca
 - `lecteur.js` : lecture, gestes, réglages
 - `tournage.js` : animation de la page qui tourne
 - `formats.js` : reconnaissance et ouverture des formats
+- `notes.js`, `recherche-pdf.js` : surlignages et notes, recherche dans les PDF
 - `config.js` : tes identifiants d'app Google et Dropbox
 - `drives.js`, `synchro.js` : connexion aux drives et synchronisation
 - `stockage.js`, `outils.js`, `style.css`, `sw.js` (hors ligne)

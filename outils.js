@@ -18,7 +18,7 @@ export const icone = nom => {
     return s
 }
 const f = $('#feuille')
-let aLaFermeture
+let aLaFermeture, ouverteA = 0
 export const feuille = (titre, { ton, leger, fermeture } = {}) => {
     if (f.open) fermerFeuille()
     aLaFermeture = fermeture
@@ -30,6 +30,7 @@ export const feuille = (titre, { ton, leger, fermeture } = {}) => {
         el('button', { class: 'rond', 'aria-label': 'Fermer', onclick: fermerFeuille }, icone('x'))), corps)
     f.setAttribute('aria-label', titre)
     f.showModal()
+    ouverteA = performance.now()
     return corps
 }
 export const fermerFeuille = () => {
@@ -41,7 +42,7 @@ export const fermerFeuille = () => {
 }
 f.addEventListener('cancel', e => { e.preventDefault(); fermerFeuille() })
 f.addEventListener('click', e => {
-    if (e.target !== f) return
+    if (e.target !== f || performance.now() - ouverteA < 400) return
     const r = f.getBoundingClientRect()
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) fermerFeuille()
 })

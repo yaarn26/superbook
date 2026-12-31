@@ -30,7 +30,7 @@
 html { background: var(--fond); -webkit-text-size-adjust: 100%; }
 body { margin: 0; color: var(--encre); min-height: 100dvh; overscroll-behavior-y: none; }
 h1, h2, h3, p { margin: 0; }
-button, input { font: inherit; color: inherit; }
+button, input, textarea { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
 svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 :focus-visible { outline: 2.5px solid var(--encre); outline-offset: 2px; }
@@ -245,3 +245,25 @@ input[type=range][dir=rtl]::-webkit-slider-runnable-track { background-position:
 #filtres { margin-bottom: 22px; }
 #filtres button { min-height: 44px; }
 #filtres button[aria-pressed="true"] { background: var(--encre); color: var(--fond); }
+
+/* ---------- surlignages et notes ---------- */
+#lecteur[data-ton="clair"] { --overlayer-highlight-opacity: .45; --overlayer-highlight-blend-mode: multiply; }
+#lecteur[data-ton="sombre"] { --overlayer-highlight-opacity: .4; }
+#selection { position: absolute; z-index: 5; left: 50%; bottom: calc(max(var(--sb), 14px) + 2px); translate: -50% 0; display: flex; align-items: center; gap: 2px; padding: 5px 8px; max-width: calc(100% - 16px); animation: monte .3s cubic-bezier(.2,1.1,.4,1); }
+.pastille { width: 44px; height: 48px; display: grid; place-items: center; flex: none; border-radius: 50%; }
+.pastille::before { content: ""; width: 27px; height: 27px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12); transition: transform .3s var(--souple); }
+.pastille:active::before { transform: scale(1.2); }
+.pastille[aria-pressed="true"]::before { box-shadow: 0 0 0 3px var(--v-fond), 0 0 0 5.500px var(--encre); }
+.agir { min-height: 48px; min-width: 56px; padding: 0 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; border-radius: 16px; }
+.agir svg { width: 21px; height: 21px; }
+.citation { margin: 0 0 8px; padding: 2px 0 2px 14px; border-left: 4px solid var(--c); font: 400 17px/1.45 ui-serif, "New York", Georgia, serif; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.couleurs { display: flex; gap: 8px; margin: 0 -8px 8px; }
+.zone { height: auto; min-height: 104px; padding: 13px 16px; line-height: 1.4; resize: vertical; display: block; }
+.deux { display: flex; gap: 10px; margin-top: 14px; } .deux .puce { flex: 1; min-height: 46px; } .puce.danger { color: var(--danger); }
+.corps-note { flex: 1; min-width: 0; text-align: left; padding: 5px 0 5px 13px; border-left: 4px solid var(--c, var(--ruban)); }
+.corps-note q { quotes: none; font: 400 16px/1.4 ui-serif, "New York", Georgia, serif; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.corps-note.signet q { -webkit-line-clamp: 2; }
+.corps-note b { display: block; font-weight: 600; font-size: 15px; margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.corps-note small { margin-top: 3px; }
+.plume { width: 44px; height: 44px; margin-right: -10px; flex: none; display: grid; place-items: center; color: var(--encre2); border-radius: 50%; } .plume svg { width: 21px; height: 21px; }
+@media (max-width: 370px) { .pastille { width: 38px; } .agir { min-width: 48px; } }

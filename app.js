@@ -282,7 +282,7 @@ const options = l => {
         l.drive && !l.distant ? ligne('nuage', 'Retirer de cet appareil', async () => { await S.retirer(l); fermerFeuille(); annoncer(`Toujours disponible dans ${DRIVES[l.drive.d].nom}`) }) : null,
         ligne('corbeille', l.drive ? 'Supprimer partout' : 'Supprimer de cet appareil', () => {
             const d = feuille('Supprimer ce livre ?')
-            d.append(el('p', { class: 'note', style: 'padding:0 0 18px' }, `« ${l.titre} », sa position de lecture et ses signets seront effacés ${l.drive ? `de tous tes appareils et de ${DRIVES[l.drive.d].nom}` : 'de cet appareil. Cette action est définitive'}.`),
+            d.append(el('p', { class: 'note', style: 'padding:0 0 18px' }, `« ${l.titre} », sa position de lecture, ses signets et ses notes seront effacés ${l.drive ? `de tous tes appareils et de ${DRIVES[l.drive.d].nom}` : 'de cet appareil. Cette action est définitive'}.`),
                 el('button', { class: 'plein', style: 'width:100%;background:#c22c14;color:#fff', onclick: async () => {
                     if (l.drive) S.oublierLivre(l)
                     await supprimer(l.id)
@@ -330,7 +330,7 @@ const montrerDrives = () => {
 const remplirDrives = () => {
     const f = panneau, L = lies()
     if (!f?.isConnected) return
-    f.replaceChildren(el('p', { class: 'note', style: 'padding-top:0' }, 'Les livres que tu lis sont copiés dans ton drive. Ta page, tes signets et tes collections te suivent sur tous tes appareils liés.'))
+    f.replaceChildren(el('p', { class: 'note', style: 'padding-top:0' }, 'Les livres que tu lis sont copiés dans ton drive. Ta page, tes signets, tes notes et tes collections te suivent sur tous tes appareils liés.'))
     for (const d of Object.values(DRIVES)) {
         const la = lie(d.id), err = S.etat.erreurs[d.id]
         const statut = !d.configure ? 'À configurer dans config.js' : !la ? 'Non lié' : err?.code === 'reseau' ? 'Hors ligne' : !pret(d.id) || err?.code === 'expire' ? 'À reconnecter'

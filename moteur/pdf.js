@@ -12,23 +12,29 @@ const textLayerBuilderCSS = await fetchText(pdfjsPath('text_layer_builder.css'))
 const annotationLayerBuilderCSS = await fetchText(pdfjsPath('annotation_layer_builder.css'))
 
 // [Marge] surlignage des résultats de recherche sur la couche de texte
-const surligner = (doc, couche, marques) => {
-    doc.querySelector('#marques')?.remove()
+const surligner = (doc, couche, marques, nom = 'marques') => {
+    doc.querySelector(`#${nom}`)?.remove()
     if (!marques?.length || !couche) return
     const zone = doc.querySelector('.textLayer'), z = zone.getBoundingClientRect()
     if (!z.width) return
     const calque = doc.createElement('div')
-    calque.id = 'marques'
+    calque.id = nom
     calque.style.cssText = `position:absolute;left:0;top:0;width:${zone.offsetWidth}px;height:${zone.offsetHeight}px;pointer-events:none;mix-blend-mode:multiply`
-    for (const { parts, choisie } of marques) for (const { f, de, fin } of parts) {
+    for (const { parts, choisie, id, couleur, pastille } of marques) for (const [k, { f, de, fin }] of parts.entries()) {
         const n = couche.textDivs[f]?.firstChild
         if (!n) continue
         const r = doc.createRange()
         r.setStart(n, Math.min(de, n.length)); r.setEnd(n, Math.min(fin, n.length))
         for (const q of r.getClientRects()) {
             const m = doc.createElement('div')
-            m.style.cssText = `position:absolute;border-radius:3px;background:${choisie ? '#ff9a7d' : '#ffe08a'};left:${(q.left - z.left) / z.width * 100}%;top:${(q.top - z.top) / z.height * 100}%;width:${q.width / z.width * 100}%;height:${q.height / z.height * 100}%`
+            m.style.cssText = `position:absolute;border-radius:3px;background:${couleur ?? (choisie ? '#ff9a7d' : '#ffe08a')};${couleur ? 'opacity:.55;' : ''}left:${(q.left - z.left) / z.width * 100}%;top:${(q.top - z.top) / z.height * 100}%;width:${q.width / z.width * 100}%;height:${q.height / z.height * 100}%`
+            if (id) m.dataset.id = id
             calque.append(m)
+            if (pastille && k === parts.length - 1) {
+                const p = doc.createElement('div')
+                p.style.cssText = `position:absolute;width:9px;height:9px;border-radius:50%;background:${couleur};margin:-5px 0 0 -4px;transform:scale(${z.width / zone.offsetWidth < 1 ? zone.offsetWidth / z.width : 1});left:${(q.right - z.left) / z.width * 100}%;top:${(q.top - z.top) / z.height * 100}%`
+                calque.append(p)
+            }
         }
     }
     zone.before(calque)
@@ -71,6 +77,7 @@ const render = async (page, doc, zoom, suivi) => {
     if (tour !== suivi.tour) return
     suivi.doc = doc
     surligner(doc, textLayer, suivi.marques)
+    surligner(doc, textLayer, suivi.notes, 'notes')
 
     // hide "offscreen" canvases appended to docuemnt when rendering text layer
     // https://github.com/mozilla/pdf.js/blob/642b9a5ae67ef642b9a8808fd9efd447e8c350e2/web/pdf_viewer.css#L51-L58
@@ -190,6 +197,20 @@ export const makePDF = async file => {
     const suivis = Array.from({ length: pdf.numPages }, () => ({}))
     // [Marge] fragments de texte d'une page, et surlignage d'une page (une seule à la fois)
     book.texte = async i => (await (await pdf.getPage(i + 1)).getTextContent()).items
+    // surlignages de l'utilisateur : Map page -> [{ id, parts, couleur, pastille }]
+    book.annoter = pages => suivis.forEach((s, j) => {
+        const n = pages.get(j) ?? null
+        if (!n && !s.notes) return
+        s.notes = n
+        if (s.couche && s.doc?.defaultView) surligner(s.doc, s.couche, n, 'notes')
+    })
+    // fragments couverts par une sélection
+    book.selection = (i, range) => (suivis[i].couche?.textDivs ?? []).flatMap((d, f) => {
+        const n = d.firstChild
+        if (n?.nodeType !== 3 || !range.intersectsNode(n)) return []
+        const de = n === range.startContainer ? range.startOffset : 0, fin = n === range.endContainer ? range.endOffset : n.length
+        return fin > de && /\S/.test(n.data.slice(de, fin)) ? [{ f, de, fin }] : []
+    })
     book.marquer = (i, marques) => suivis.forEach((s, j) => {
         const m = j === i ? marques : null
         if (!m && !s.marques) return

@@ -19,11 +19,23 @@ export const destination = () => lie(O.vers) ? O.vers : lies()[0]?.id ?? ''
 const POS = ['position', 'progression', 'page', 'pages', 'fini', 'reste', 'ouvert', 'lu']
 const META = ['titre', 'auteur', 'rtl', 'double', 'maj']
 const prendre = (vers, de, champs) => { for (const c of champs) if (de[c] !== undefined) vers[c] = de[c] }
+// surlignages et notes : réunis un par un, pour ne rien perdre si deux appareils en ajoutent
+const fusionnerNotes = (a, b) => {
+    let change = false
+    for (const n of b.notes ?? []) {
+        const i = (a.notes ??= []).findIndex(x => x.id === n.id)
+        if (i < 0) a.notes.push(structuredClone(n))
+        else if ((n.maj ?? 0) > (a.notes[i].maj ?? 0)) a.notes[i] = structuredClone(n)
+        else continue
+        change = true
+    }
+    return change
+}
 const fusionner = (a, b) => { // a reçoit ce qui est plus récent dans b
     let change = false
     for (const [t, champs] of [['lu', POS], ['maj', META], ['majSignets', ['signets', 'majSignets']]])
         if ((b[t] ?? 0) > (a[t] ?? 0)) { prendre(a, b, champs); change = true }
-    return change
+    return fusionnerNotes(a, b) || change
 }
 const versId = (k, parCle) => parCle.get(k)?.id ?? `cle:${k}`
 const versCle = (id, parId) => id.startsWith('cle:') ? id.slice(4) : parId.has(id) ? cle(parId.get(id)) : null
@@ -65,6 +77,8 @@ const unDrive = async d => {
         }
         if (!l.drive && r.fichier) { l.drive = { d: d.id, fichier: r.fichier, couv: r.couv, quand: r.quand }; await enregistrer(l); change = true }
         if (ouvert() === l) {
+            if (fusionnerNotes(l, r)) { await enregistrer(l); dispatchEvent(new Event('notes-changees')) }
+            if ((r.majSignets ?? 0) > (l.majSignets ?? 0)) { prendre(l, r, ['signets', 'majSignets']); await enregistrer(l) }
             // en pleine lecture : on ne déplace pas le lecteur, on propose
             if ((r.lu ?? 0) > (l.lu ?? 0) && r.position !== l.position)
                 dispatchEvent(new CustomEvent('position-ailleurs', { detail: { position: r.position, page: r.page, lu: r.lu } }))
