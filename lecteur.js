@@ -5,7 +5,7 @@ import { lireFichier, enregistrer, reglages } from './stockage.js'
 import { bientot } from './synchro.js'
 import { installer } from './notes.js'
 import { plier, effacer } from './tournage.js'
-import { $, el, icone, feuille, fermerFeuille, annoncer } from './outils.js'
+import { $, el, icone, bascule, feuille, fermerFeuille, annoncer } from './outils.js'
 
 const THEMES = {
     blanc: { nom: 'Blanc', b: '#fdfdfb', f: '#1b1c1f', ton: 'clair' },
@@ -87,16 +87,19 @@ const appliquer = async () => {
     if (!act) return
     if (vue.isFixedLayout) return void racine.classList.toggle('inverse', !!fiche.inverse)
     const style = await css()
-    for (const f of [act, aut]) if (f?.vue.renderer) habiller(f.vue.renderer, style)
+    for (const f of [act, aut]) if (f?.vue.renderer) habiller(f.vue, style)
     prevoir(); mesurerBientot()
 }
-const habiller = (r, style) => {
+// sens inversé à la demande (manga) alors que le texte se lit de gauche à droite
+const sensForce = v => v.book?.dir === 'rtl' && v.language?.direction !== 'rtl'
+const habiller = (v, style) => {
+    const r = v.renderer, force = sensForce(v)
     r.setAttribute('margin', '46px')
     r.setAttribute('gap', MARGES[R.marges][1])
     r.setAttribute('max-inline-size', innerWidth > 700 ? '680px' : '900px')
-    r.setAttribute('max-column-count', R.colonnes ? '2' : '1')
-    r.toggleAttribute('animated', R.animation === 'glissee' && !calme.matches)
-    r.toggleAttribute('sans-glisse', R.animation === 'courbe' && !calme.matches)
+    r.setAttribute('max-column-count', R.colonnes && !force ? '2' : '1')
+    r.toggleAttribute('animated', R.animation === 'glissee' && !calme.matches && !force)
+    r.toggleAttribute('sans-glisse', force || (R.animation === 'courbe' && !calme.matches))
     if (r.getAttribute('flow') !== R.flux) r.setAttribute('flow', R.flux)
     r.setStyles(style)
 }
@@ -110,8 +113,8 @@ const enRem = s => s.replace(/(font-size\s*:\s*)([\d.]+)(px|pt)/gi, (_, a, n, u)
 // Chaque feuillet a son propre exemplaire du livre : ils peuvent afficher deux pages à la fois
 const creerFeuillet = async mesure => {
     const f = fiche, l = await ouvrirLivre(contenu, f.format, f.titre)
+    l.dir = f.rtl ? 'rtl' : 'ltr'
     if (l.rendition?.layout === 'pre-paginated') {
-        l.dir = f.rtl ? 'rtl' : 'ltr'
         l.rendition = { ...l.rendition, spread: f.double ? l.rendition.spread : 'none' }
     }
     l.transformTarget?.addEventListener('data', ({ detail }) => {
@@ -142,7 +145,7 @@ const creerFeuillet = async mesure => {
         })
     }
     await v.open(l)
-    if (!v.isFixedLayout) habiller(v.renderer, await css())
+    if (!v.isFixedLayout) habiller(v, await css())
     return o
 }
 const jeter = o => {
@@ -564,6 +567,12 @@ const gestes = (zone, doc) => {
             d.avance = (t.screenX - d.x0) * d.sens * d.tour.dir
             return
         }
+        if (!vue.isFixedLayout && sensForce(vue) && R.flux !== 'scrolled' && e.touches.length === 1 && !d.sel && !choisi()) {
+            // sinon le navigateur prend ce geste pour un retour à la page précédente
+            const t = e.touches[0], dx = Math.abs(t.screenX - d.x)
+            if (e.cancelable && dx > 4 && dx > Math.abs(t.screenY - d.y)) e.preventDefault()
+            return
+        }
         if (!vue.isFixedLayout || (!d.pince && (d.sel || choisi()))) return
         if (e.cancelable) e.preventDefault()
         const r = vue.renderer
@@ -602,6 +611,7 @@ const gestes = (zone, doc) => {
             vue.renderer.style.transform = ''
             if (!zoome && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) { ignorerClic = Date.now(); return tourner(dx > 0 ? -1 : 1) }
         }
+        else if (sensForce(vue) && R.flux !== 'scrolled' && Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy)) { ignorerClic = Date.now(); return tourner(dx > 0 ? -1 : 1) }
         if (Math.hypot(dx, dy) > 9) { ignorerClic = Date.now(); return }
         if (Date.now() - g.t > 450 || g.sel || choisi()) return
         if (e.target.closest?.('a[href]')) return
@@ -780,12 +790,6 @@ const glissiere = (nom, min, max, pas, valeur, afficher, f) => {
     i.addEventListener('input', () => { p(); v.textContent = afficher(+i.value); f(+i.value) })
     return el('div', { class: 'reg' }, el('p', {}, nom, v), i)
 }
-const bascule = (nom, aide, etat, f) => {
-    const i = el('input', { type: 'checkbox', role: 'switch' })
-    i.checked = etat
-    i.addEventListener('change', () => f(i.checked))
-    return el('label', { class: 'bascule' }, el('span', {}, nom, aide ? el('small', {}, aide) : ''), i)
-}
 const bloc = (nom, ...x) => el('div', { class: 'reg' }, el('p', {}, nom), ...x)
 
 $('#l-reglages').addEventListener('click', () => {
@@ -803,18 +807,18 @@ $('#l-reglages').addEventListener('click', () => {
     corps.append(bloc('Thème', themes),
         glissiere('Assombrir', 0, .7, .05, R.assombrir, v => v ? pct(v) : 'Non', v => { R.assombrir = v; appliquer() }))
 
+    const rouvrir = async () => {
+        const f = fiche, r = quitter
+        await enregistrer(f)
+        fermerFeuille()
+        quitter = null
+        await fermer()
+        await file
+        ouvrir(f, r)
+    }
+    const droiteGauche = bascule('Lecture de droite à gauche', 'Pour les mangas', !!fiche.rtl, v => { fiche.rtl = v; fiche.maj = Date.now(); rouvrir() })
     if (vue.isFixedLayout) {
-        const rouvrir = async () => {
-            const f = fiche, r = quitter
-            await enregistrer(f)
-            fermerFeuille()
-            quitter = null
-            await fermer()
-            await file
-            ouvrir(f, r)
-        }
-        corps.append(tourne,
-            bascule('Lecture de droite à gauche', 'Pour les mangas', fiche.rtl, v => { fiche.rtl = v; fiche.maj = Date.now(); rouvrir() }),
+        corps.append(tourne, droiteGauche,
             bascule('Doubles pages', 'Quand l’écran est à l’horizontale', fiche.double, v => { fiche.double = v; fiche.maj = Date.now(); rouvrir() }),
             bascule('Inverser les couleurs', 'Texte clair sur fond noir, pour les PDF', fiche.inverse, v => { fiche.inverse = v; enregistrer(fiche); appliquer() }))
         return
@@ -833,7 +837,7 @@ $('#l-reglages').addEventListener('click', () => {
         bloc('Police', polices),
         glissiere('Interligne', 1.1, 2.2, .1, R.interligne, v => v.toFixed(1).replace('.', ','), v => { R.interligne = v; appliquer() }),
         bloc('Marges', segments(Object.entries(MARGES).map(([k, [n]]) => [k, n]), R.marges, v => { R.marges = v; appliquer() })),
-        bloc('Défilement', segments([['paginated', 'Page par page'], ['scrolled', 'Continu']], R.flux, v => { R.flux = v; appliquer() })), tourne,
+        bloc('Défilement', segments([['paginated', 'Page par page'], ['scrolled', 'Continu']], R.flux, v => { R.flux = v; appliquer() })), tourne, droiteGauche,
         bascule('Texte justifié', '', R.justifie, v => { R.justifie = v; appliquer() }),
         bascule('Couper les mots', 'Évite les grands blancs entre les mots', R.cesure, v => { R.cesure = v; appliquer() }),
         bascule('Texte en gras', '', R.gras, v => { R.gras = v; appliquer() }),

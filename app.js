@@ -2,7 +2,7 @@
 import { toutesLesCollections, enregistrerCollection, supprimerCollection, tousLesLivres, ajouter, enregistrer, supprimer, lireFichier, garderFichier, reglages } from './stockage.js'
 import { DRIVES, lies, lie, pret, compte, delier, retourConnexion, ErreurDrive } from './drives.js'
 import * as S from './synchro.js'
-import { $, el, icone, feuille, fermerFeuille, annoncer } from './outils.js'
+import { $, el, icone, bascule, feuille, fermerFeuille, annoncer } from './outils.js'
 
 const P = reglages.lire('marge-biblio', { tri: 'recent', filtre: 'tous', onglet: 'livres' })
 if (P.filtre === 'cours') P.filtre = 'tous' // devenu un onglet
@@ -379,7 +379,10 @@ const nouvelId = () => crypto.randomUUID?.() ?? String(Date.now() + Math.random(
 // ordre de départ : numéro de tome s'il est dans le fichier, sinon titre
 const parTome = (a, b) => (a.serie?.tome ?? Infinity) - (b.serie?.tome ?? Infinity) || alpha(a.titre, b.titre)
 const comparerTome = (a, b) => { const x = parTome(a, b); return Number.isNaN(x) ? alpha(a.titre, b.titre) : x }
+// sens de lecture d'une collection : appliqué à chacun de ses livres
+const orienter = async (l, rtl) => { for (const x of l) if (!!x.rtl !== rtl) { x.rtl = rtl; await dater(x) } }
 const ajouterA = async (c, l) => {
+    if (c.rtl) await orienter(l, true)
     c.livres.push(...l.filter(x => !c.livres.includes(x.id)).sort(comparerTome).map(x => x.id))
     await sauverCollection(c)
 }
@@ -449,6 +452,10 @@ const optionsCollection = c => {
     const f = feuille(c.nom)
     const loin = contenuDe(c).filter(l => l.distant), seuls = contenuDe(c).filter(l => !l.drive && !l.distant)
     f.append(...[ligne('liste', 'Changer l’ordre', () => reordonner(c.nom, contenuDe(c), async ids => { c.livres = [...ids, ...c.livres.filter(i => !ids.includes(i))]; await sauverCollection(c); afficher() })),
+        bascule('Lecture de droite à gauche', 'S’applique à tous ses livres', !!c.rtl, async v => {
+            c.rtl = v
+            await sauverCollection(c); await orienter(contenuDe(c), v)
+        }),
         ligne('plus', 'Ajouter des livres', () => remplir(c)),
         loin.length ? ligne('recevoir', `Télécharger pour lire hors ligne (${nb(loin.length, 'livre')})`, () => { fermerFeuille(); recevoir(loin) }) : null,
         seuls.length && lies().length ? ligne('nuage', `Envoyer dans mon drive (${nb(seuls.length, 'livre')})`, () => { fermerFeuille(); deposer(seuls) }) : null,

@@ -55,3 +55,9 @@ export const annoncer = (texte, { duree = 4200, action, libelle } = {}) => {
     a.hidden = false
     if (duree) minuterie = setTimeout(() => a.hidden = true, duree)
 }
+export const bascule = (nom, aide, etat, f) => {
+    const i = el('input', { type: 'checkbox', role: 'switch' })
+    i.checked = etat
+    i.addEventListener('change', () => f(i.checked))
+    return el('label', { class: 'bascule' }, el('span', {}, nom, aide ? el('small', {}, aide) : ''), i)
+}

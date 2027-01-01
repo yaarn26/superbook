@@ -101,15 +101,17 @@ const unDrive = async d => {
         const i = monde.collections.findIndex(c => c.id === id), c = monde.collections[i]
         if ((r.maj ?? 0) <= (c?.maj ?? (tombes.collections[id] ?? -1))) continue
         if (r.supprime) { if (c) { monde.collections.splice(i, 1); await supprimerCollection(id); change = true } continue }
-        const n = c ?? { id }
-        Object.assign(n, { nom: r.nom, maj: r.maj, livres: r.livres.map(k => versId(k, parCle)) })
+        const n = c ?? { id }, rtl = r.rtl ?? !!n.rtl, sens = rtl !== !!n.rtl
+        Object.assign(n, { nom: r.nom, maj: r.maj, rtl, livres: r.livres.map(k => versId(k, parCle)) })
+        // sens de lecture changé pour toute la collection sur un autre appareil
+        if (sens) for (const x of livres) if (n.livres.includes(x.id) && ouvert() !== x && !!x.rtl !== n.rtl) { x.rtl = n.rtl; await enregistrer(x) }
         if (!c) monde.collections.push(n)
         await enregistrerCollection(n); change = true
     }
     for (const c of monde.collections) {
         // un livre inconnu hier peut être arrivé depuis
         c.livres = c.livres.map(x => x.startsWith('cle:') ? versId(x.slice(4), parCle) : x)
-        if ((e.collections[c.id]?.maj ?? -1) < (c.maj ?? 0)) e.collections[c.id] = { nom: c.nom, maj: c.maj ?? 0, livres: c.livres.map(x => versCle(x, parId)).filter(Boolean) }
+        if ((e.collections[c.id]?.maj ?? -1) < (c.maj ?? 0)) e.collections[c.id] = { nom: c.nom, maj: c.maj ?? 0, rtl: !!c.rtl, livres: c.livres.map(x => versCle(x, parId)).filter(Boolean) }
     }
     const o = monde.ordre()
     if ((e.ordre.maj ?? 0) > (o.maj ?? 0)) { await monde.ordre({ maj: e.ordre.maj, livres: e.ordre.livres.map(k => versId(k, parCle)) }); change = true }
